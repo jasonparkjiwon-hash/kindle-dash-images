@@ -1,0 +1,44 @@
+name: Update charts
+
+on:
+  schedule:
+    - cron: "*/30 * * * 1-5"   # every 30 min, Mon-Fri (UTC). GitHub may start runs late.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-charts
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - name: Install renderer
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.47.2
+          npx playwright install --with-deps chromium
+          pip install pillow yfinance
+      - name: Fetch prices
+        run: python3 scripts/fetch.py
+      - name: Render charts
+        run: |
+          node scripts/render.js
+          python3 scripts/gray.py charts/*.png
+      - name: Publish
+        # Keeps main at a single commit so the repo doesn't grow with every image update.
+        run: |
+          if git diff --quiet -- charts data; then echo "No change"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan publish
+          git add -A
+          git commit -qm "Update charts $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -f origin publish:main
