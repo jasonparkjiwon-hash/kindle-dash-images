@@ -200,16 +200,18 @@ hdr() {  # value of response header $1 from $C/hdr (any case)
 }
 recent_swipe() { [ -s "$C/swiped" ] && [ $(( $(date +%s) - $(cat "$C/swiped") )) -lt "${1:-20}" ]; }
 
-prefetch() {  # keep one other page fresh on the Kindle each cycle, so a swipe can draw it at once
+prefetch() {  # refresh the Kindle's copy of every other page each check, so any swipe shows a fresh page
   [ "$SWIPE_READY" = 1 ] || return 0
-  set -- $SWIPE_PAGES; [ $# -gt 1 ] || return 0
-  k=$(( (${pf:-0} % $#) + 1 )); pf=$k; eval "name=\${$k}"
-  [ "$name" = "$(cat "$C/page" 2>/dev/null)" ] && return 0
-  set --; [ -s "$C/etag-$name" ] && [ -s "$C/p-$name.png" ] && set -- -H "If-None-Match: $(cat "$C/etag-$name")"
-  rm -f "$C/hdr"
-  code=$(cget -o "$C/pf.png" -D "$C/hdr" "$@" "$(base)/page/$name.png?t=$(date +%s)")
-  [ "$code" = 200 ] && [ -s "$C/pf.png" ] && { mv -f "$C/pf.png" "$C/p-$name.png"; hdr etag > "$C/etag-$name"; }
-  rm -f "$C/pf.png"
+  cur=$(cat "$C/page" 2>/dev/null)
+  for name in $SWIPE_PAGES; do
+    [ "$name" = "$cur" ] && continue
+    set --; [ -s "$C/etag-$name" ] && [ -s "$C/p-$name.png" ] && set -- -H "If-None-Match: $(cat "$C/etag-$name")"
+    rm -f "$C/hdr"
+    code=$(cget -o "$C/pf.png" -D "$C/hdr" "$@" "$(base)/page/$name.png?t=$(date +%s)")
+    [ "$code" = 200 ] && [ -s "$C/pf.png" ] && { mv -f "$C/pf.png" "$C/p-$name.png"; hdr etag > "$C/etag-$name"; }
+    rm -f "$C/pf.png"
+    [ -f "$NOW" ] && return 0  # a swipe came in: go deal with it first
+  done
 }
 
 step() {  # step next|prev: draw the next/previous page from the Kindle's copy right away, then tell the Worker
