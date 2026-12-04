@@ -84,7 +84,7 @@ export class Dash extends DurableObject {
       if (path === "/instinct.json") return json(this.state.instinct || {});
       if (path === "/spotify/login") return await this.spotifyLogin(url, request);
       if (path === "/spotify/callback") return await this.spotifyCallback(url);
-      if (path === "/pages") return json({ showing: this.state.page, tz: this.state.tz, pages: PAGES, battery: this.bat || null, ip: this.kindleIp || null, lastSeen: this.lastSeen || null });
+      if (path === "/pages") return json({ showing: this.state.page, tz: this.clockTz(), pages: PAGES, battery: this.bat || null, ip: this.kindleIp || null, lastSeen: this.lastSeen || null });
       if (path === "/") return new Response(controlPage(), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
       return text("not found", 404);
     } catch (e) {
@@ -151,6 +151,14 @@ export class Dash extends DurableObject {
     return json({ ok: true, track: this.state.track || null });
   }
 
+  // The deploy's time zone switches to TZ_AFTER at TZ_UNTIL (Juba until 18 Dec, then Seoul),
+  // unless a time zone was picked on the phone page.
+  clockTz() {
+    const e = this.env;
+    if (this.state.tzChosen || !e.TZ_UNTIL || !e.TZ_AFTER) return this.state.tz;
+    return Date.now() >= Date.parse(e.TZ_UNTIL) ? e.TZ_AFTER : this.state.tz;
+  }
+
   async spotifyLogin(url, request) {
     const denied = this.authError(url, request); if (denied) return denied;
     if (!spotifyReady(this.env)) return text("Add SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET as repo secrets and redeploy first.", 503);
@@ -194,7 +202,7 @@ export class Dash extends DurableObject {
   // Live pages: fetch data (cached a minute or two), build a key from what would be drawn,
   // and only draw when that key changes.
   async live(page) {
-    const tz = this.state.tz, now = new Date();
+    const tz = this.clockTz(), now = new Date();
     const minute = Math.floor(now.getTime() / 60000);
     // Battery older than 30 minutes is probably from before a restart; leave it off rather than show a stale number.
     const bat = this.bat && Date.now() - this.bat.t < 30 * 60000 ? { ...this.bat, ip: this.kindleIp } : null;
