@@ -6,7 +6,7 @@ export const TICKERS = [
   { id: "000660_KS", yahoo: "000660.KS", name: "SK hynix", symbol: "000660.KS", dp: 0 },
   { id: "IXIC", yahoo: "^IXIC", name: "Nasdaq", symbol: "IXIC", dp: 2 },
   { id: "GSPC", yahoo: "^GSPC", name: "S&P 500", symbol: "GSPC", dp: 2 },
-  { id: "005930_KS", yahoo: "005930.KS", name: "Samsung Elec.", symbol: "005930.KS", dp: 0 },
+  { id: "SOXL", yahoo: "SOXL", name: "Direxion SOXL", symbol: "SOXL", dp: 2 },
   { id: "USDKRW", yahoo: "KRW=X", name: "USD/KRW", symbol: "KRW=X", dp: 2 },
 ];
 export const tickerById = (id) => TICKERS.find((t) => t.id === id);
