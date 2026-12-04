@@ -20,6 +20,7 @@ async function out(name, fn) {
 }
 const quotes = TICKERS.map((t) => { const b = data[t.id].bars; return { ...t, price: b.at(-1)[4], prev: b.at(-2)[4], open: t.id === "IXIC", spark: b.slice(-30).map((x) => x[4]), sparkLabel: "30 days", asof: data[t.id].asof, live: true }; });
 await out("home", () => renderHome(font, { quotes, tz, now, bat }));
+await out("home-1m", () => renderHome(font, { quotes: quotes.map((q) => ({ ...q, sparkLabel: "1 month", base: q.spark[0] })), tz, now, bat, range: "1M" }));
 for (const t of TICKERS) await out(t.id, () => renderChart(font, { d: { ...t, bars: data[t.id].bars, asof: data[t.id].asof, live: true }, tz, now }));
 
 const t0 = Date.now() - 3600e3;

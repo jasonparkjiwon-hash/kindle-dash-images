@@ -27,19 +27,39 @@ export function battery(c, bat) {
 }
 
 // ---------- home: clock + four live quote tiles ----------
-export function renderHome(font, { quotes, tz, now, bat, footer }) {
+// Home layout, shared with the Worker's tap handling: range tabs under the clock, then 2x2 tiles.
+const TAB_Y = 462, TAB_H = 72, TILE_TOP = 560, GAP = 30;
+export const HOME_RANGES = ["1D", "1W", "1M", "6M", "1Y"];
+export function homeLayout() {
+  const tabW = (W - 2 * M) / HOME_RANGES.length;
+  const tabs = HOME_RANGES.map((r, i) => ({ range: r, x: M + i * tabW, y: TAB_Y, w: tabW, h: TAB_H }));
+  const tw = (W - 2 * M - GAP) / 2, th = (H - TILE_TOP - 70 - GAP) / 2;
+  const tiles = [0, 1, 2, 3].map((i) => ({ tile: i, x: M + (i % 2) * (tw + GAP), y: TILE_TOP + Math.floor(i / 2) * (th + GAP), w: tw, h: th }));
+  return { tabs, tiles };
+}
+export function homeHit(x, y) {
+  const { tabs, tiles } = homeLayout(), pad = 10;
+  return [...tabs, ...tiles].find((r) => x >= r.x - pad && x < r.x + r.w + pad && y >= r.y - pad && y < r.y + r.h + pad) || null;
+}
+
+export function renderHome(font, { quotes, tz, now, bat, footer, range = "1D" }) {
   const c = new Canvas(W, H, font);
   const nowSec = now.getTime() / 1000;
   c.text(dateIn(now, tz), M, 100, "b44");
   c.text(cityOf(tz), W - M, 100, "r30", GRAY, "right");
   c.text(timeIn(nowSec, tz), W / 2, 395, "b300", 0, "center");
-  c.rect(M, 440, W - 2 * M, 6);
+  c.rect(M, 430, W - 2 * M, 6);
 
-  const gap = 30, tw = (W - 2 * M - gap) / 2, th = 520, top = 480;
-  quotes.forEach((q, i) => tile(c, q, M + (i % 2) * (tw + gap), top + Math.floor(i / 2) * (th + gap), tw, th));
+  const { tabs, tiles } = homeLayout();
+  for (const t of tabs) { // the chosen range is drawn inverted
+    const on = t.range === range, x = Math.round(t.x) + 4, w = Math.round(t.w) - 8;
+    if (on) c.rect(x, t.y, w, t.h, 0); else c.box(x, t.y, w, t.h, 2);
+    c.text(t.range, x + w / 2, t.y + 49, "b30", on ? 255 : 0, "center");
+  }
+  quotes.forEach((q, i) => { const t = tiles[i]; if (t) tile(c, q, t.x, t.y, t.w, t.h); });
 
   const anyDelayed = quotes.some((q) => !q.live);
-  c.text(footer || (anyDelayed ? "Yahoo Finance · some quotes delayed" : "Yahoo Finance · quotes refresh every minute"), M, H - 34, "r22", GRAY);
+  c.text(footer || (anyDelayed ? "Yahoo Finance · some quotes delayed" : "Yahoo Finance · tap a range, or a stock for its chart"), M, H - 34, "r22", GRAY);
   battery(c, bat);
   return c;
 }
@@ -61,11 +81,11 @@ function tile(c, q, x, y, w, h) {
   // sparkline with the previous close as a dotted baseline
   const sx = x + p, sw = w - 2 * p, sy = y + 250, sh = h - 250 - 70;
   if (q.fromInstinct && q.spark.length < 2) { c.text([q.asof, q.sparkLabel].filter(Boolean).join(" · "), x + p, y + h - 30, "r22", GRAY); return; } // no made-up line
-  const vals = q.spark.length ? q.spark : [q.prev, q.price];
-  let lo = Math.min(...vals, q.prev), hi = Math.max(...vals, q.prev);
+  const vals = q.spark.length ? q.spark : [q.prev, q.price], base = q.base ?? q.prev; // dotted line: where the range started
+  let lo = Math.min(...vals, base), hi = Math.max(...vals, base);
   if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
   const Y = (v) => sy + sh - ((v - lo) / (hi - lo)) * sh;
-  c.hdots(sx, sx + sw, Math.round(Y(q.prev)), LIGHT - 60, 6, 6, 2);
+  c.hdots(sx, sx + sw, Math.round(Y(base)), LIGHT - 60, 6, 6, 2);
   const n = Math.max(vals.length - 1, 1);
   // an intraday line only fills the part of the session that has happened (~78 five-minute bars a day)
   const span = q.sparkLabel === "today" ? Math.max(n, q.open ? 78 : n) : n;
@@ -163,7 +183,7 @@ export function renderChart(font, { d, tz, now }) {
   c.polyline([[262, fy - 6], [312, fy - 6]], 3, 0, [8, 6]); c.text("60-day avg", 322, fy, "r26");
   c.box(484, fy - 24, 12, 24, 2); c.text("up", 506, fy, "r26");
   c.rect(560, fy - 24, 12, 24); c.text("down", 582, fy, "r26");
-  c.text(`${d.live ? "Yahoo Finance" : "repo snapshot"} · ${timeIn(now.getTime() / 1000, tz)}`, W - M, fy, "r26", GRAY, "right");
+  c.text(`tap to go back · ${d.live ? "Yahoo" : "repo snapshot"} ${timeIn(now.getTime() / 1000, tz)}`, W - M, fy, "r26", GRAY, "right");
   return c;
 }
 

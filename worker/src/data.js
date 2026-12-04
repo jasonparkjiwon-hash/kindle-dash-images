@@ -55,14 +55,25 @@ function asofText(meta, open) {
   return open ? `live ${timeIn(t, tz)} ${label}` : `close ${dayIn(t, tz)} (${label})`;
 }
 
-// One quote for a home-page tile: price, change and today's intraday line.
-export async function quote(env, t) {
+// Chart ranges for the home tiles: [Yahoo range, interval, cache seconds, label]. 1D is today's intraday line.
+export const RANGES = { "1D": ["1d", "5m", 60, "today"], "1W": ["5d", "30m", 300, "1 week"], "1M": ["1mo", "1d", 900, "1 month"], "6M": ["6mo", "1d", 1800, "6 months"], "1Y": ["1y", "1wk", 3600, "1 year"] };
+
+// One quote for a home-page tile: price, change on the day, and a line over the chosen range.
+export async function quote(env, t, range = "1D") {
   try {
     const r = await yahoo(t.yahoo, "1d", "5m", 60);
     const m = r.meta, open = marketState(m);
     const prev = m.chartPreviousClose ?? m.previousClose;
-    const closes = (r.indicators?.quote?.[0]?.close || []).filter((x) => x != null);
-    return { ...t, price: m.regularMarketPrice, prev, open, spark: closes, sparkLabel: "today", asof: asofText(m, open), live: true };
+    let spark = (r.indicators?.quote?.[0]?.close || []).filter((x) => x != null), sparkLabel = "today", base = prev;
+    const R = RANGES[range];
+    if (R && range !== "1D") {
+      try {
+        const rr = await yahoo(t.yahoo, R[0], R[1], R[2]);
+        const closes = (rr.indicators?.quote?.[0]?.close || []).filter((x) => x != null);
+        if (closes.length > 1) { spark = [...closes.slice(0, -1), m.regularMarketPrice]; sparkLabel = R[3]; base = closes[0]; }
+      } catch (e) { /* keep today's line */ }
+    }
+    return { ...t, price: m.regularMarketPrice, prev, base, open, spark, sparkLabel, asof: asofText(m, open), live: true };
   } catch (e) {
     const d = await repoJson(env, t.id);
     const b = d.bars, last = b[b.length - 1], prev = b[b.length - 2];
