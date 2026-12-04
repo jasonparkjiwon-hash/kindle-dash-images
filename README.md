@@ -60,7 +60,7 @@ To go back to `current.png` from the repo, clear `URL=` in `/mnt/us/kindledash/c
 
 **Tailscale (SSH from anywhere):** `kindle/tailscale.sh` puts the Kindle on your tailnet at a fixed `100.x` address. It runs Tailscale's static `arm` build in userspace mode, and connections to that address reach the Kindle's own SSH server (log in as root with your usual password). Setup, once, over SSH: make an auth key at https://login.tailscale.com/admin/settings/keys, then run `sh /mnt/us/kindledash/tailscale.sh setup tskey-auth-…` on the Kindle. The key is used once and deleted. The dashboard starts Tailscale on every boot after that. In the admin console, turn off key expiry for the `kindle` machine. `tailscale.sh status|ip|stop|remove` manage it.
 
-**Free-plan use:** a check every 15 s is about 5,800 requests a day, well under the 100,000 a day the free plan allows.
+**Free-plan use:** a check every 15 s fetches all four pages, about 23,000 requests a day, under the 100,000 a day the free plan allows.
 
 ## What the Kindle shows: `current.png`
 
