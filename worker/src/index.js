@@ -9,9 +9,8 @@
 //   GET /tap?key=…&x=…&y=…   a tap on the Kindle at screen pixel x,y: on Markets, a range tab
 //                              (1D/1W/1M/6M/1Y) or a stock (opens its chart); on a chart, back to Markets
 //   GET /spotify/login?key=…  sign in to Spotify once, for live Now playing (needs SPOTIFY_CLIENT_ID/SECRET)
-//   POST /agents?key=…  body {"usage":62,"agents":[{"name","status","thought"}]}   update the agent desk
-//   POST /instinct?key=<INSTINCT_KEY>  body {"stocks":[…],"headlines":[…]}   Instinct sets the Markets tiles and
-//                              the News headlines (see instinct.js). GET /instinct.json shows what it sent.
+//   POST /instinct?key=<INSTINCT_KEY>  body {"stocks":[…],"headlines":[…],"inbox":[…]}   Instinct sets the Markets
+//                              tiles, the News headlines and the Inbox (see instinct.js). GET /instinct.json shows what it sent.
 //   GET /pages                 JSON: pages and what is showing now
 //   GET /                      a small phone-friendly control page
 //
@@ -21,7 +20,7 @@ import { DurableObject } from "cloudflare:workers";
 import fontBin from "./font.bin";
 import hangulBin from "./hangul.bin";
 import { loadFont } from "./canvas.js";
-import { homeHit, HOME_RANGES, lyricLine, renderHome, renderChart, renderMessage, renderNews, renderNowPlaying, renderAgents, SAMPLE_AGENTS } from "./pages.js";
+import { homeHit, HOME_RANGES, lyricLine, renderHome, renderChart, renderMessage, renderNews, renderNowPlaying, renderInbox } from "./pages.js";
 import { TICKERS, tickerById, quote, daily, timeIn } from "./data.js";
 import { headlines, nowPlaying, cover, lyrics, DEFAULT_FEEDS } from "./feeds.js";
 import { controlPage } from "./control.js";
@@ -34,11 +33,14 @@ export const PAGES = [
   { name: "home", label: "Markets", sub: "Clock and live quotes" },
   { name: "news", label: "News", sub: "Live headlines" },
   { name: "nowplaying", label: "Now playing", sub: "Track and cover" },
-  { name: "agents", label: "Agents", sub: "Agent desk" },
+  // Still named "agents" so the Kindle's SWIPE_PAGES and saved copies keep working; /page/inbox.png works too.
+  { name: "agents", label: "Inbox", sub: "What needs you today" },
 ];
 const EXTRA = TICKERS.map((t) => t.id).concat(["dashboard"]);
 const STATIC = { dashboard: "samples/dashboard.png" };
 const isRepoPng = (p) => /^(charts|samples)\/[\w.-]+\.png$/.test(p);
+const ALIAS = { inbox: "agents" };
+const pageName = (p) => ALIAS[p] || p;
 const validPage = (p) => PAGES.some((x) => x.name === p) || EXTRA.includes(p) || isRepoPng(p);
 const validTz = (tz) => { try { new Intl.DateTimeFormat("en", { timeZone: tz }); return true; } catch { return false; } };
 
@@ -76,12 +78,11 @@ export class Dash extends DurableObject {
       }
       const m = path.match(/^\/page\/(.+)\.png$/);
       if (m) {
-        const name = decodeURIComponent(m[1]);
+        const name = pageName(decodeURIComponent(m[1]));
         return validPage(name) ? await this.image(name, request) : text(`unknown page ${name}`, 404);
       }
       if (path === "/show") return await this.show(url, request);
       if (path === "/nowplaying") return await this.setTrack(url, request);
-      if (path === "/agents") return await this.setAgents(url, request);
       if (path === "/instinct") return await this.setInstinct(url, request);
       if (path === "/instinct.json") return json(this.state.instinct || {});
       if (path === "/tap") return await this.tap(url, request);
@@ -122,13 +123,13 @@ export class Dash extends DurableObject {
     try { upd = parseFeed(JSON.parse(raw)); } catch (e) { return isForm ? html(`Not saved: ${e.message}`, 400) : text(`not saved: ${e.message}`, 400); }
     this.state.instinct = applyFeed(this.state.instinct, upd);
     await this.ctx.storage.put("state", this.state);
-    const i = this.state.instinct, summary = { ok: true, stocks: i.stocks?.map((s) => s.name) || null, headlines: i.headlines?.length || 0 };
-    return isForm ? html(`Saved: ${summary.stocks ? summary.stocks.join(", ") : "built-in stocks"}; ${summary.headlines} headlines.`) : json(summary);
+    const i = this.state.instinct, summary = { ok: true, stocks: i.stocks?.map((s) => s.name) || null, headlines: i.headlines?.length || 0, inbox: i.inbox ? i.inbox.length : null };
+    return isForm ? html(`Saved: ${summary.stocks ? summary.stocks.join(", ") : "built-in stocks"}; ${summary.headlines} headlines; ${summary.inbox ?? "no"} inbox items.`) : json(summary);
   }
 
   async show(url, request) {
     const denied = this.authError(url, request); if (denied) return denied;
-    let page = url.searchParams.get("page"); const tz = url.searchParams.get("tz");
+    let page = url.searchParams.get("page"); if (page) page = pageName(page); const tz = url.searchParams.get("tz");
     if (page === "next" || page === "prev") {
       const i = PAGES.findIndex((p) => p.name === this.state.page), n = PAGES.length;
       page = PAGES[i < 0 ? 0 : (i + (page === "next" ? 1 : n - 1)) % n].name;
@@ -194,23 +195,6 @@ export class Dash extends DurableObject {
     return text("Spotify connected. Now playing will follow it within about 15 seconds.");
   }
 
-  async setAgents(url, request) {
-    const denied = this.authError(url, request); if (denied) return denied;
-    let d;
-    try { d = request.method === "POST" ? await request.json() : JSON.parse(url.searchParams.get("data") || "{}"); } catch { return text("body must be JSON", 400); }
-    if (d.clear) delete this.state.agents;
-    else {
-      const ST = ["working", "needs you", "done", "idle"];
-      this.state.agents = {
-        usage: d.usage == null ? null : Math.max(0, Math.min(100, +d.usage)),
-        agents: (d.agents || []).slice(0, 6).map((a) => ({ name: String(a.name || "?").slice(0, 24), status: ST.includes(a.status) ? a.status : "working", thought: String(a.thought || "").slice(0, 80) })),
-        updated: Math.floor(Date.now() / 1000),
-      };
-    }
-    await this.ctx.storage.put("state", this.state);
-    return json({ ok: true, agents: this.state.agents || null });
-  }
-
   async image(page, request) {
     const r = isRepoPng(page) || STATIC[page] ? await this.repoPng(STATIC[page] || page) : await this.live(page);
     const headers = { "content-type": "image/png", etag: r.etag, "cache-control": "no-store", "x-page": page };
@@ -241,7 +225,7 @@ export class Dash extends DurableObject {
       const items = radar || await headlines(this.env);
       const footer = radar ? `Instinct news radar · updated ${timeIn(inst.headlinesAt / 1000, tz)}`
         : `${(this.env.NEWS_FEEDS || DEFAULT_FEEDS).split(",").map((f) => f.split("|")[0]).join(", ")} · refreshes every 10 min`;
-      key = JSON.stringify([page, tz, minute, batKey, footer, items.map((i) => [i.source, i.title])]);
+      key = JSON.stringify([page, tz, minute, batKey, footer, items.map((i) => [i.topic, i.source, i.title])]);
       draw = () => renderNews(font, { items, tz, now, footer, bat });
     } else if (page === "nowplaying") {
       // A track set by hand in the last 30 minutes wins, then Spotify itself, then ListenBrainz / Last.fm.
@@ -255,9 +239,9 @@ export class Dash extends DurableObject {
       key = JSON.stringify([page, tz, minute, batKey, shown, !!art, lyr ? [lyr.lines.length, lyricLine(lyr, pos, track.duration)] : null]);
       draw = () => renderNowPlaying(font, { track, art, tz, now, bat, lyr, pos });
     } else if (page === "agents") {
-      const data = this.state.agents || { ...SAMPLE_AGENTS, sample: true };
+      const data = inst.inbox ? { items: inst.inbox, at: inst.inboxAt } : null;
       key = JSON.stringify([page, tz, minute, batKey, data]);
-      draw = () => renderAgents(font, { data, tz, now, bat });
+      draw = () => renderInbox(font, { data, tz, now, bat });
     } else {
       const t = tickerById(page);
       const d = await daily(this.env, t);

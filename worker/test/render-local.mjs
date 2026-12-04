@@ -2,7 +2,7 @@
 // Run from worker/: node test/render-local.mjs
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { loadFont } from "../src/canvas.js";
-import { renderHome, renderChart, renderNews, renderNowPlaying, renderAgents, SAMPLE_AGENTS } from "../src/pages.js";
+import { renderHome, renderChart, renderNews, renderNowPlaying, renderInbox } from "../src/pages.js";
 import { decodePng } from "../src/png.js";
 import { SAMPLE_TRACK } from "../src/feeds.js";
 import { TICKERS } from "../src/data.js";
@@ -47,7 +47,20 @@ const lyr = { synced: true, lines: [["Ooh, you know that I love you (oh)", 0], [
 await out("nowplaying-lyrics", () => renderNowPlaying(font, { track: { ...ko, playing: true, duration: 206000 }, art: null, tz, now, bat, lyr, pos: 17000 }));
 await out("nowplaying-ko", () => renderNowPlaying(font, { track: ko, art: null, tz, now, bat }));
 await out("nowplaying-noart", () => renderNowPlaying(font, { track: SAMPLE_TRACK, art: null, tz, now }));
-await out("agents", () => renderAgents(font, { data: { ...SAMPLE_AGENTS, sample: true }, tz, now, bat: { level: 12, charging: true } }));
+const h = (hrs) => now.getTime() + hrs * 3600e3;
+const inbox = [
+  { title: "Reply to Mina about Friday's dinner", source: "Email", from: "Mina Lee", note: "she asked twice", at: h(-30), urgent: true },
+  { title: "Dentist", source: "Calendar", note: "Gangnam Smile Clinic", at: h(2) },
+  { title: "Pay the KT internet bill", source: "Reminders", at: h(0), allDay: true, urgent: true },
+  { title: "엄마한테 전화하기", source: "You said", note: "on Tuesday's call", at: 0 },
+  { title: "Review the news radar config after two weeks of links", source: "Vault", note: "memory/projects/News radar", at: h(26) },
+  { title: "Flight to Seoul: check in opens", source: "Email", from: "Korean Air", at: h(80) },
+  { title: "Sign the lease renewal before the agent's deadline and send the scan back", source: "Email", from: "Juba Homes", note: "PDF attached, two pages to sign", at: h(5) },
+  { title: "Tenth item that should not fit", source: "Email" }, { title: "Eleventh", source: "Email" },
+].map((x) => ({ from: "", note: "", allDay: false, urgent: false, ...x }));
+await out("inbox", () => renderInbox(font, { data: { items: inbox, at: now.getTime() - 600e3 }, tz, now, bat: { level: 12, charging: true } }));
+await out("inbox-empty", () => renderInbox(font, { data: { items: [], at: now.getTime() - 26 * 3600e3 }, tz, now, bat }));
+await out("inbox-waiting", () => renderInbox(font, { data: null, tz, now, bat }));
 
 // Instinct's feed: two stocks with its own numbers next to two live ones, and radar headlines (Korean too).
 const iq = [
@@ -63,5 +76,5 @@ const radar = [
   ["FT", "Samsung wins HBM4 qualification for Nvidia’s next accelerator"],
   ["Foreign Affairs", "The new geopolitics of undersea cables"],
   ["Quanta", "A decades-old conjecture about prime gaps falls"],
-].map(([source, title], i) => ({ source, title, at: Date.now() - (i + 1) * 900e3 }));
+].map(([source, title], i) => ({ source, title, topic: ["AI", "Korea", "Markets", "Geopolitics", "Science"][i], at: Date.now() - (i + 1) * 900e3 }));
 await out("news-instinct", () => renderNews(font, { items: radar, tz, now, footer: "Instinct news radar · updated 14:02", bat }));
