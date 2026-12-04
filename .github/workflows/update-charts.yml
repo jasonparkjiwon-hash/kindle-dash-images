@@ -30,15 +30,20 @@ jobs:
         run: python3 scripts/fetch.py
       - name: Render charts
         run: |
+          # If the Kindle is showing one of the charts, remember which so it gets the new version too.
+          for f in charts/*.png; do cmp -s current.png "$f" && echo "$f" > /tmp/current-src; done
           node scripts/render.js
           python3 scripts/gray.py charts/*.png
+          [ -f /tmp/current-src ] && cp "$(cat /tmp/current-src)" current.png || true
       - name: Publish
         # Keeps main at a single commit so the repo doesn't grow with every image update.
         run: |
-          if git diff --quiet -- charts data; then echo "No change"; exit 0; fi
+          if git diff --quiet -- charts data current.png; then echo "No change"; exit 0; fi
+          BASE=$(git rev-parse HEAD)
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
           git checkout --orphan publish
           git add -A
           git commit -qm "Update charts $(date -u +%Y-%m-%dT%H:%MZ)"
-          git push -f origin publish:main
+          # The lease makes this fail, rather than wipe it, if main changed during the run (e.g. a new current.png).
+          git push --force-with-lease=main:$BASE origin publish:main
