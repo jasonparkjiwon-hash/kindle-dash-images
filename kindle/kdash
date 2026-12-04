@@ -28,9 +28,11 @@ wifi_ssh() {
   # Same steps Jobman uses for its Wi-Fi SSH, so remote access comes back after a reboot.
   [ "$WIFI_SSH" = 1 ] || return 0
   [ -x /mnt/us/jobman/bin/dropbearmulti ] || { [ -z "$NOSSH_LOGGED" ] && log "jobman dropbear not found, skipping Wi-Fi SSH"; NOSSH_LOGGED=1; return 0; }
-  ps w 2>/dev/null | grep -v grep | grep -q "dropbearmulti dropbear" && return 0
   CFG=/mnt/us/jobman/ssh/etc/config.toml
   PORT=$(sed -n 's/^PORT *= *\([0-9]*\).*/\1/p' "$CFG" 2>/dev/null); PORT=${PORT:-22}
+  # Already up? Something listening on the port (Jobman's own server may not be named like ours).
+  netstat -ltn 2>/dev/null | grep -q "[:.]$PORT[[:space:]]" && return 0
+  ps w 2>/dev/null | grep -v grep | grep -q dropbear && return 0
   PASS=$(sed -n 's/^PASSWORD *= *"\(.*\)".*/\1/p' "$CFG" 2>/dev/null); PASS=${PASS:-kindle}
   iptables -C INPUT -i wlan0 -p tcp --dport "$PORT" -j ACCEPT 2>/dev/null || iptables -A INPUT -i wlan0 -p tcp --dport "$PORT" -j ACCEPT
   nohup /mnt/us/jobman/bin/dropbearmulti dropbear -R -H"/mnt/us" -p"$PORT" -Y"$PASS" >/dev/null 2>&1 &
