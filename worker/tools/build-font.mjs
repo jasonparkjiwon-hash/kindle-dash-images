@@ -13,7 +13,9 @@ const dir = mkdtempSync(join(tmpdir(), "font-"));
 execSync("npm pack @fontsource/atkinson-hyperlegible@5.3.0 --silent && tar xzf *.tgz", { cwd: dir });
 const f = (w) => readFileSync(join(dir, "package/files", `atkinson-hyperlegible-latin-${w}-normal.woff2`)).toString("base64");
 
-const ASCII = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join("") + "·–—▲▼°";
+// ASCII, Latin-1 letters and punctuation that headlines and song titles use.
+const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => String.fromCharCode(a + i)).join("");
+const ASCII = range(32, 126) + range(161, 255) + "·–—‘’“”…•▲▼€₩";
 const DIGITS = "0123456789:.,+-% ";
 const SETS = [ // [key, weight, px, chars]
   ["r22", 400, 22, ASCII], ["r26", 400, 26, ASCII], ["r30", 400, 30, ASCII], ["r36", 400, 36, ASCII],

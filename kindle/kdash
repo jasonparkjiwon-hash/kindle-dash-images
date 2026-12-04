@@ -2,7 +2,7 @@
 # kdash: keep one image from GitHub on a jailbroken Kindle's screen, with no computer.
 # It checks one link (current.png in the repo by default) every INTERVAL seconds
 # and redraws only when the image changed.
-# Usage: sh /mnt/us/kindledash/kdash {run|start|stop|status|redraw|disable|enable|uninstall}
+# Usage: sh /mnt/us/kindledash/kdash {run|start|stop|status|redraw|step next|step prev|disable|enable|uninstall}
 D=/mnt/us/kindledash
 C=$D/cache
 PIDF=/var/tmp/kdash.pid
@@ -18,7 +18,12 @@ FULL_EVERY=${FULL_EVERY:-1}
 REDRAW_EVERY=${REDRAW_EVERY:-1800}
 WIFI_SSH=${WIFI_SSH:-1}
 STOP_GUI=${STOP_GUI:-0}
+SHOW_KEY=${SHOW_KEY:-}  # the Worker's SHOW_KEY: lets swipes on the Kindle change the page
+SWIPE=${SWIPE:-1}       # 1 = swipe left/right to change page (needs URL, SHOW_KEY and KOReader's LuaJIT)
+LUAJIT=${LUAJIT:-/mnt/us/koreader/luajit}
 IMG=$C/current.png
+NOW=/var/tmp/kdash.now  # touched to make the loop check right away (after a swipe)
+SWPID=/var/tmp/kdash-swipe.pid
 
 log() { echo "$(date '+%m-%d %H:%M:%S') $*" >> "$LOG"; }
 running() { [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; }
@@ -39,6 +44,31 @@ wifi_ssh() {
   log "Wi-Fi SSH started on port $PORT"
 }
 
+battery() {  # sets BAT (0-100) and CHG (0/1); empty if unknown
+  BAT=$(cat /sys/class/power_supply/*/capacity 2>/dev/null | grep -m1 '^[0-9]')
+  [ -z "$BAT" ] && BAT=$(lipc-get-prop com.lab126.powerd battLevel 2>/dev/null)
+  CHG=$(lipc-get-prop com.lab126.powerd isCharging 2>/dev/null); [ "$CHG" = 1 ] || CHG=0
+}
+
+base() { echo "$URL" | sed 's|^\(https*://[^/]*\).*|\1|'; }
+
+touch_dev() {  # the touchscreen's event device, by name
+  [ -n "$TOUCH_DEV" ] && { echo "$TOUCH_DEV"; return; }
+  awk '/^N: Name=/ { n=tolower($0) } /^H: Handlers=/ && n ~ /(touch|cyttsp|pt_mt|ft5|elan|goodix|zforce|_mt)/ { if (match($0, /event[0-9]+/)) { print "/dev/input/" substr($0, RSTART, RLENGTH); exit } }' /proc/bus/input/devices 2>/dev/null
+}
+
+start_swipe() {
+  [ "$SWIPE" = 1 ] && [ -n "$URL" ] || return 0
+  [ -n "$SHOW_KEY" ] || { log "swipe off: set SHOW_KEY= in the config to change pages by swiping"; return 0; }
+  [ -x "$LUAJIT" ] || { log "swipe off: KOReader's LuaJIT not found at $LUAJIT"; return 0; }
+  dev=$(touch_dev); [ -n "$dev" ] || { log "swipe off: touchscreen not found (set TOUCH_DEV=/dev/input/eventN)"; return 0; }
+  KDASH_DIR=$D SWIPE_MIN=$SWIPE_MIN SWIPE_FLIP=$SWIPE_FLIP SWIPE_SWAP_XY=$SWIPE_SWAP_XY SWIPE_GRAB=$SWIPE_GRAB \
+    "$LUAJIT" "$D/swipe.lua" "$dev" "$LOG" >/dev/null 2>&1 &
+  echo $! > "$SWPID"
+}
+
+stop_swipe() { [ -f "$SWPID" ] && kill "$(cat "$SWPID")" 2>/dev/null; rm -f "$SWPID"; }
+
 cget() {  # curl that prints the HTTP status. On any curl error it retries without cert checks
   # (old Kindle CA bundle) and over HTTP/1.1 (old curl builds can choke on HTTP/2). Error -> $C/err.
   code=$(curl -sSL --max-time 30 -w '%{http_code}' "$@" 2>"$C/err"); rc=$?
@@ -57,6 +87,7 @@ fetch() {  # returns 0 with a downloaded image in $C/new, 1 if unchanged or fail
     set --
     [ -s "$C/etag" ] && [ -s "$IMG" ] && set -- -H "If-None-Match: $(cat "$C/etag")"
     case $URL in *\?*) q='&' ;; *) q='?' ;; esac
+    battery; q="${q}bat=$BAT&chg=$CHG&"  # the Worker draws the battery level in a corner
     code=$(cget -o "$C/new" -D "$C/hdr" "$@" "$URL${q}t=$(date +%s)")
     # If HTTPS can't connect at all (very old TLS on the Kindle), try plain HTTP; the image isn't secret.
     if [ "$code" = 000 ] && [ "${URL#https://}" != "$URL" ]; then
@@ -104,6 +135,7 @@ run() {
   [ "$STOP_GUI" = 1 ] && stop lab126_gui 2>/dev/null
   wifi_ssh
   draw f   # show the last image right away, even before Wi-Fi is up
+  start_swipe
   n=0
   while ! stopped; do
     if fetch; then
@@ -117,12 +149,14 @@ run() {
     # Quietly repaint now and then in case the Kindle's own screens drew over it.
     [ "$REDRAW_EVERY" -gt 0 ] && [ $(( $(date +%s) - ${last_draw:-0} )) -ge "$REDRAW_EVERY" ] && draw
     wifi_ssh
-    i=0; while [ $i -lt "$INTERVAL" ] && ! stopped; do sleep 5; i=$((i+5)); done
+    i=0; while [ $i -lt "$INTERVAL" ] && ! stopped && [ ! -f "$NOW" ]; do sleep 1; i=$((i+1)); done
+    rm -f "$NOW"
   done
   cleanup
 }
 
 cleanup() {
+  stop_swipe
   rm -f "$PIDF" /var/tmp/kdash.stop
   lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null
   [ "$STOP_GUI" = 1 ] && start lab126_gui 2>/dev/null
@@ -135,8 +169,12 @@ case "$1" in
   stop) touch /var/tmp/kdash.stop; running && kill "$(cat "$PIDF")" 2>/dev/null; cleanup; echo "stopped" ;;
   status) running && echo "running (pid $(cat "$PIDF")), checking every ${INTERVAL}s" || echo "not running"; [ -f "$D/disabled" ] && echo "disabled at boot"; tail -n 5 "$LOG" 2>/dev/null ;;
   redraw) draw f; echo "redrawn" ;;
+  step)  # step next|prev: switch the Worker to the next/previous page, then check right away
+    [ -n "$URL" ] && [ -n "$SHOW_KEY" ] || { echo "needs URL and SHOW_KEY in the config"; exit 1; }
+    mkdir -p "$C"; code=$(cget -o /dev/null "$(base)/show?page=${2:-next}&key=$SHOW_KEY"); touch "$NOW"
+    [ "$code" = 200 ] && echo "switched" || { echo "switch failed (HTTP $code)"; log "swipe: switch failed (HTTP $code)"; } ;;
   disable) touch "$D/disabled"; sh "$D/kdash" stop; echo "won't start on boot (enable to undo)" ;;
   enable) rm -f "$D/disabled"; echo "will start on boot"; sh "$D/kdash" start ;;
   uninstall) sh "$D/kdash" stop; mntroot rw && rm -f /etc/upstart/kindledash.conf; mntroot ro; echo "removed boot job; delete $D to remove the rest" ;;
-  *) echo "usage: sh $D/kdash {start|stop|status|redraw|disable|enable|uninstall}" ;;
+  *) echo "usage: sh $D/kdash {start|stop|status|redraw|step next|step prev|disable|enable|uninstall}" ;;
 esac

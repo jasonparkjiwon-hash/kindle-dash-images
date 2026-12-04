@@ -1,8 +1,12 @@
 // kindle-dash Worker: serves one live PNG for the Kindle and lets you switch what it shows.
 //
-//   GET /kindle.png            the page the Kindle shows (ETag + If-None-Match -> 304 when unchanged)
+//   GET /kindle.png            the page the Kindle shows (ETag + If-None-Match -> 304 when unchanged).
+//                              The Kindle adds ?bat=<0-100>&chg=<0|1> so pages can show its battery.
 //   GET /page/<name>.png       any page, without switching (for previews)
-//   GET /show?page=<name>&key=<SHOW_KEY>   switch the Kindle's page   (&tz=Area/City sets the clock's time zone)
+//   GET /show?page=<name>&key=<SHOW_KEY>   switch the Kindle's page; page=next / page=prev step through
+//                              the four main pages (the Kindle's swipe uses this). &tz=Area/City sets the clock.
+//   GET|POST /nowplaying?key=…&title=…&artist=…&album=…   set the track by hand (when Last.fm isn't set up)
+//   POST /agents?key=…  body {"usage":62,"agents":[{"name","status","thought"}]}   update the agent desk
 //   GET /pages                 JSON: pages and what is showing now
 //   GET /                      a small phone-friendly control page
 //
@@ -11,19 +15,23 @@
 import { DurableObject } from "cloudflare:workers";
 import fontBin from "./font.bin";
 import { loadFont } from "./canvas.js";
-import { renderHome, renderChart, renderMessage } from "./pages.js";
+import { renderHome, renderChart, renderMessage, renderNews, renderNowPlaying, renderAgents, SAMPLE_AGENTS } from "./pages.js";
 import { TICKERS, tickerById, quote, daily } from "./data.js";
+import { headlines, nowPlaying, cover, DEFAULT_FEEDS } from "./feeds.js";
 import { controlPage } from "./control.js";
 
 const font = loadFont(fontBin);
-const STATIC = { news: "samples/news.png", nowplaying: "samples/nowplaying.png", agents: "samples/agents.png", dashboard: "samples/dashboard.png" };
+// The four main pages, in swipe order. Charts and repo images still work by name, just not in the picker.
 export const PAGES = [
-  { name: "home", label: "Clock + quotes", live: true },
-  ...TICKERS.map((t) => ({ name: t.id, label: `${t.name} chart`, live: true })),
-  ...Object.keys(STATIC).map((n) => ({ name: n, label: n[0].toUpperCase() + n.slice(1), live: false })),
+  { name: "home", label: "Markets", sub: "Clock and live quotes" },
+  { name: "news", label: "News", sub: "Live headlines" },
+  { name: "nowplaying", label: "Now playing", sub: "Track and cover" },
+  { name: "agents", label: "Agents", sub: "Agent desk" },
 ];
+const EXTRA = TICKERS.map((t) => t.id).concat(["dashboard"]);
+const STATIC = { dashboard: "samples/dashboard.png" };
 const isRepoPng = (p) => /^(charts|samples)\/[\w.-]+\.png$/.test(p);
-const validPage = (p) => PAGES.some((x) => x.name === p) || isRepoPng(p);
+const validPage = (p) => PAGES.some((x) => x.name === p) || EXTRA.includes(p) || isRepoPng(p);
 const validTz = (tz) => { try { new Intl.DateTimeFormat("en", { timeZone: tz }); return true; } catch { return false; } };
 
 export default {
@@ -49,14 +57,20 @@ export class Dash extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url), path = url.pathname;
     try {
-      if (path === "/kindle.png" || path === "/current.png") return await this.image(this.state.page, request);
+      if (path === "/kindle.png" || path === "/current.png") {
+        const bat = url.searchParams.get("bat");
+        if (bat != null && bat !== "" && !isNaN(+bat)) this.bat = { level: +bat, charging: url.searchParams.get("chg") === "1", t: Date.now() };
+        return await this.image(this.state.page, request);
+      }
       const m = path.match(/^\/page\/(.+)\.png$/);
       if (m) {
         const name = decodeURIComponent(m[1]);
         return validPage(name) ? await this.image(name, request) : text(`unknown page ${name}`, 404);
       }
       if (path === "/show") return await this.show(url, request);
-      if (path === "/pages") return json({ showing: this.state.page, tz: this.state.tz, pages: PAGES });
+      if (path === "/nowplaying") return await this.setTrack(url, request);
+      if (path === "/agents") return await this.setAgents(url, request);
+      if (path === "/pages") return json({ showing: this.state.page, tz: this.state.tz, pages: PAGES, battery: this.bat || null });
       if (path === "/") return new Response(controlPage(), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
       return text("not found", 404);
     } catch (e) {
@@ -65,17 +79,56 @@ export class Dash extends DurableObject {
     }
   }
 
-  async show(url, request) {
+  authError(url, request) {
     const key = url.searchParams.get("key") || (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
     if (!this.env.SHOW_KEY) return text("SHOW_KEY isn't set on the Worker yet", 503);
     if (!safeEqual(key, this.env.SHOW_KEY)) return text("wrong key", 403);
-    const page = url.searchParams.get("page"), tz = url.searchParams.get("tz");
+    return null;
+  }
+
+  async show(url, request) {
+    const denied = this.authError(url, request); if (denied) return denied;
+    let page = url.searchParams.get("page"); const tz = url.searchParams.get("tz");
+    if (page === "next" || page === "prev") {
+      const i = PAGES.findIndex((p) => p.name === this.state.page), n = PAGES.length;
+      page = PAGES[i < 0 ? 0 : (i + (page === "next" ? 1 : n - 1)) % n].name;
+    }
     if (page && !validPage(page)) return text(`unknown page ${page}`, 400);
     if (tz && !validTz(tz)) return text(`unknown time zone ${tz}`, 400);
     if (page) this.state.page = page;
     if (tz) this.state.tz = tz;
     await this.ctx.storage.put("state", this.state);
     return json({ ok: true, showing: this.state.page, tz: this.state.tz });
+  }
+
+  async setTrack(url, request) {
+    const denied = this.authError(url, request); if (denied) return denied;
+    const q = request.method === "POST" ? await request.json().catch(() => ({})) : Object.fromEntries(url.searchParams);
+    if (q.clear) { delete this.state.track; }
+    else {
+      if (!q.title) return text("title is required (or clear=1)", 400);
+      this.state.track = { title: String(q.title).slice(0, 120), artist: String(q.artist || "").slice(0, 120), album: String(q.album || "").slice(0, 120),
+        art: /^https:\/\//.test(q.art || "") ? q.art : "", playing: q.playing !== "0" && q.playing !== false, at: Math.floor(Date.now() / 1000) };
+    }
+    await this.ctx.storage.put("state", this.state);
+    return json({ ok: true, track: this.state.track || null });
+  }
+
+  async setAgents(url, request) {
+    const denied = this.authError(url, request); if (denied) return denied;
+    let d;
+    try { d = request.method === "POST" ? await request.json() : JSON.parse(url.searchParams.get("data") || "{}"); } catch { return text("body must be JSON", 400); }
+    if (d.clear) delete this.state.agents;
+    else {
+      const ST = ["working", "needs you", "done", "idle"];
+      this.state.agents = {
+        usage: d.usage == null ? null : Math.max(0, Math.min(100, +d.usage)),
+        agents: (d.agents || []).slice(0, 6).map((a) => ({ name: String(a.name || "?").slice(0, 24), status: ST.includes(a.status) ? a.status : "working", thought: String(a.thought || "").slice(0, 80) })),
+        updated: Math.floor(Date.now() / 1000),
+      };
+    }
+    await this.ctx.storage.put("state", this.state);
+    return json({ ok: true, agents: this.state.agents || null });
   }
 
   async image(page, request) {
@@ -91,11 +144,28 @@ export class Dash extends DurableObject {
   async live(page) {
     const tz = this.state.tz, now = new Date();
     const minute = Math.floor(now.getTime() / 60000);
+    // Battery older than 30 minutes is probably from before a restart; leave it off rather than show a stale number.
+    const bat = this.bat && Date.now() - this.bat.t < 30 * 60000 ? this.bat : null;
+    const batKey = bat ? [bat.level, bat.charging] : null;
     let key, draw;
     if (page === "home") {
       const quotes = await Promise.all(TICKERS.map((t) => quote(this.env, t)));
-      key = JSON.stringify([page, tz, minute, quotes.map((q) => [q.price, q.prev, q.open, q.asof, q.spark.length, q.spark.at(-1)])]);
-      draw = () => renderHome(font, { quotes, tz, now });
+      key = JSON.stringify([page, tz, minute, batKey, quotes.map((q) => [q.price, q.prev, q.open, q.asof, q.spark.length, q.spark.at(-1)])]);
+      draw = () => renderHome(font, { quotes, tz, now, bat });
+    } else if (page === "news") {
+      const items = await headlines(this.env);
+      const feeds = (this.env.NEWS_FEEDS || DEFAULT_FEEDS).split(",").map((f) => f.split("|")[0]).join(", ");
+      key = JSON.stringify([page, tz, minute, batKey, items.map((i) => i.title)]);
+      draw = () => renderNews(font, { items, tz, now, feeds, bat });
+    } else if (page === "nowplaying") {
+      const track = await nowPlaying(this.env, this.state.track);
+      const art = await cover(track);
+      key = JSON.stringify([page, tz, minute, batKey, track, !!art]);
+      draw = () => renderNowPlaying(font, { track, art, tz, now, bat });
+    } else if (page === "agents") {
+      const data = this.state.agents || { ...SAMPLE_AGENTS, sample: true };
+      key = JSON.stringify([page, tz, minute, batKey, data]);
+      draw = () => renderAgents(font, { data, tz, now, bat });
     } else {
       const t = tickerById(page);
       const d = await daily(this.env, t);

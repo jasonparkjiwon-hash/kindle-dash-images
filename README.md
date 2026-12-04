@@ -27,15 +27,22 @@ Price data: Yahoo Finance. Snapshot only; not investment advice.
 
 | Link | What it does |
 | --- | --- |
-| `/kindle.png` | The image the Kindle shows. Answers `304 Not Modified` when nothing changed, so the Kindle skips the redraw. |
-| `/` | A phone page to switch what the Kindle shows and set the clock's time zone. |
-| `/show?page=<name>&key=<SHOW_KEY>` | Switch from a script or shortcut. Add `&tz=Asia/Seoul` (any IANA zone) to change the clock. |
+| `/kindle.png` | The image the Kindle shows. Answers `304 Not Modified` when nothing changed, so the Kindle skips the redraw. The Kindle adds `?bat=<0-100>&chg=<0|1>` so pages show its battery in the bottom-right corner. |
+| `/` | Phone page: the four pages as big cards with live previews; tap one to show it. Settings hold the key, the clock's time zone and a by-hand Now playing. |
+| `/show?page=<name>&key=<SHOW_KEY>` | Switch from a script or shortcut. `page=next` / `page=prev` step through the four pages. Add `&tz=Asia/Seoul` (any IANA zone) to change the clock. |
+| `/nowplaying?key=…&title=…&artist=…&album=…` | Set the track by hand (GET or POST JSON), e.g. from an iPhone Shortcut. `clear=1` goes back to Last.fm or the sample. |
+| `/agents?key=…` (POST JSON) | Update the agent desk: `{"usage":62,"agents":[{"name":"Scout","status":"working","thought":"…"}]}`. Status is `working`, `needs you`, `done` or `idle`; up to 6 agents. |
 | `/page/<name>.png` | Preview any page without switching. |
-| `/pages` | List of pages and what's showing. |
+| `/pages` | The pages, what's showing and the Kindle's last battery reading. |
 
-Pages: `home` (big clock, date, and the four quotes with today's line), `KS11`, `000660_KS`, `IXIC`, `GSPC` (live candlestick charts), and the samples `news`, `nowplaying`, `agents`, `dashboard`. Any `charts/…png` or `samples/…png` path in this repo also works as a page.
+The four pages, in swipe order:
 
-Quotes come from Yahoo Finance's chart API, cached for a minute (charts: two minutes). If Yahoo refuses the Worker, it falls back to `data/*.json` from the chart job and the page says the quotes are delayed.
+- **Markets** (`home`): big clock, date, and KOSPI, SK hynix, Nasdaq and S&P 500 with today's line. Quotes come from Yahoo Finance's chart API, cached for a minute. If Yahoo refuses the Worker, it falls back to `data/*.json` from the chart job and says the quotes are delayed.
+- **News** (`news`): live headlines from the RSS feeds in `NEWS_FEEDS` (`worker/wrangler.toml`; BBC World and NPR by default), refreshed every 10 minutes.
+- **Now playing** (`nowplaying`): your Last.fm "now playing" when `LASTFM_USER` (in `wrangler.toml`) and the `LASTFM_KEY` secret are set; otherwise the track you set by hand, otherwise a sample. Covers come from Last.fm or the iTunes Search API, converted to grayscale by wsrv.nl.
+- **Agents** (`agents`): the agent desk, blob bots with thought bubbles. Shows sample agents until something posts to `/agents`.
+
+The live candlestick charts are still there by name (`KS11`, `000660_KS`, `IXIC`, `GSPC`) for `/show` and `/page/`, just not on the phone page.
 
 **Why it draws pixels itself:** the Workers free plan allows about 10 ms of CPU per request. A headless browser or an SVG renderer takes far longer, so the Worker draws with its own small renderer (`worker/src/canvas.js`) using pre-rasterised Atkinson Hyperlegible glyphs (`worker/src/font.bin`, rebuilt with `npm run build-font`). A page takes about 3-4 ms to draw and 3 ms to compress, it is drawn at most once a minute, and the Kindle's other checks get a 304.
 
@@ -44,10 +51,12 @@ Quotes come from Yahoo Finance's chart API, cached for a minute (charts: two min
 **Point the Kindle at it** (over SSH, e.g. from Termius):
 
 ```
-curl -fsSL https://raw.githubusercontent.com/jasonparkjiwon-hash/kindle-dash-images/main/kindle/install.sh | KDASH_URL=https://kindle-dash.<your-subdomain>.workers.dev/kindle.png sh
+curl -fsSL https://raw.githubusercontent.com/jasonparkjiwon-hash/kindle-dash-images/main/kindle/install.sh | KDASH_URL=https://kindle-dash.<your-subdomain>.workers.dev/kindle.png KDASH_KEY=<your SHOW_KEY> sh
 ```
 
 To go back to `current.png` from the repo, clear `URL=` in `/mnt/us/kindledash/config` and restart (`kdash stop`, then `kdash start`).
+
+**Swipe on the Kindle:** with `SHOW_KEY=` set in `/mnt/us/kindledash/config` (or `KDASH_KEY=` on the install line), swipe left for the next page and right for the previous one; hold a finger still for 3 seconds to stop the dashboard and get the Kindle back. `kindle/swipe.lua` runs on KOReader's LuaJIT, finds the touchscreen in `/proc/bus/input/devices`, and grabs it so the Kindle's own screens don't react while the dashboard runs. Its log lines (`kdash status`) show each swipe; if swipes go the wrong way or are missed, set `SWIPE_FLIP=1`, `SWIPE_SWAP_XY=1` or a smaller `SWIPE_MIN=` in the config.
 
 **Free-plan use:** a check every 15 s is about 5,800 requests a day, well under the 100,000 a day the free plan allows.
 
