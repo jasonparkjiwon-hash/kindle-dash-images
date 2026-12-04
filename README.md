@@ -35,8 +35,6 @@ Price data: Yahoo Finance. Snapshot only; not investment advice.
 | `/page/<name>.png` | Preview any page without switching. |
 | `/pages` | The pages, what's showing and the Kindle's last battery reading. |
 
-Once `SHOW_KEY` is set, the images, and the Kindle's battery and address in `/pages`, need the key (`?key=` or an `Authorization: Bearer` header), because the Inbox comes from email and calendar. The Kindle sends its `SHOW_KEY` with every request; the phone page adds the key you saved.
-
 The four pages, in swipe order:
 
 - **Markets** (`home`): big clock, date, and KOSPI, SK hynix, Nasdaq and S&P 500 with today's line. Quotes come from Yahoo Finance's chart API, cached for a minute. If Yahoo refuses the Worker, it falls back to `data/*.json` from the chart job and says the quotes are delayed.

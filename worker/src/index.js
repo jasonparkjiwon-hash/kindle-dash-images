@@ -68,10 +68,6 @@ export class Dash extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url), path = url.pathname;
     try {
-      // Pages can hold private things (the Inbox comes from email and calendar), so images and the
-      // Kindle's details need the key once SHOW_KEY is set. The Kindle sends it as a Bearer header.
-      const isImage = path === "/kindle.png" || path === "/current.png" || /^\/page\/.+\.png$/.test(path);
-      if (isImage && !this.keyOk(url, request)) return text("key needed (SHOW_KEY)", 403);
       if (path === "/kindle.png" || path === "/current.png") {
         const bat = url.searchParams.get("bat");
         if (bat != null && bat !== "" && !isNaN(+bat)) this.bat = { level: +bat, charging: url.searchParams.get("chg") === "1", t: Date.now() };
@@ -92,10 +88,7 @@ export class Dash extends DurableObject {
       if (path === "/tap") return await this.tap(url, request);
       if (path === "/spotify/login") return await this.spotifyLogin(url, request);
       if (path === "/spotify/callback") return await this.spotifyCallback(url);
-      if (path === "/pages") {
-        const kindle = this.keyOk(url, request) ? { battery: this.bat || null, ip: this.kindleIp || null, lastSeen: this.lastSeen || null } : {};
-        return json({ showing: this.state.page, tz: this.clockTz(), pages: PAGES, ...kindle });
-      }
+      if (path === "/pages") return json({ showing: this.state.page, tz: this.clockTz(), pages: PAGES, battery: this.bat || null, ip: this.kindleIp || null, lastSeen: this.lastSeen || null });
       if (path === "/") return new Response(controlPage(), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
       return text("not found", 404);
     } catch (e) {
@@ -103,9 +96,6 @@ export class Dash extends DurableObject {
       return text(`error: ${e.message}`, 502); // the Kindle keeps its last image on errors
     }
   }
-
-  // For reading: open while SHOW_KEY isn't set (a fresh deploy), else the key is needed.
-  keyOk(url, request) { return !this.env.SHOW_KEY || !this.authError(url, request); }
 
   authError(url, request, extraKey, formKey) {
     const key = formKey || url.searchParams.get("key") || (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");

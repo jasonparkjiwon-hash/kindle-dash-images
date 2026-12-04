@@ -42,14 +42,14 @@ label{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
 const $=s=>document.querySelector(s);let key='';
 try{key=localStorage.getItem('kdkey')||''}catch(e){}
 $('#key').value=key;if(!key)$('#set').open=true;
-$('#savekey').onclick=()=>{key=$('#key').value.trim();try{localStorage.setItem('kdkey',key)}catch(e){};msg('Key saved.');load(true)};
+$('#savekey').onclick=()=>{key=$('#key').value.trim();try{localStorage.setItem('kdkey',key)}catch(e){};msg('Key saved.')};
 const msg=t=>{$('#msg').textContent=t};
 let showing='';
 async function load(first){
-  const k=encodeURIComponent(key);const r=await (await fetch('/pages?key='+k,{cache:'no-store'})).json();showing=r.showing;
+  const r=await (await fetch('/pages',{cache:'no-store'})).json();showing=r.showing;
   if(first){$('#tz').value=r.tz;const g=$('#pages');g.innerHTML='';
     for(const p of r.pages){const b=document.createElement('button');b.className='card';b.dataset.name=p.name;
-      b.innerHTML='<img alt="" loading="lazy" src="/page/'+p.name+'.png?key='+k+'&t='+Date.now()+'"><div class="t"><b></b><span></span></div>';
+      b.innerHTML='<img alt="" loading="lazy" src="/page/'+p.name+'.png?t='+Date.now()+'"><div class="t"><b></b><span></span></div>';
       b.querySelector('b').textContent=p.label;b.querySelector('span').textContent=p.sub;b.onclick=()=>pick(b,p);g.append(b)}}
   document.querySelectorAll('.card').forEach(c=>c.classList.toggle('on',c.dataset.name===showing));
   const bits=[];if(r.battery)bits.push((r.battery.charging?'charging ':'')+Math.round(r.battery.level)+'%');if(r.ip)bits.push(r.ip);
