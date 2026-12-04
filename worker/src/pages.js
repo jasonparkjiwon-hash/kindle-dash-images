@@ -287,18 +287,28 @@ function drawLyrics(c, lyr, idx) {
     for (const t of lines) { if (t === null) { y += LYR_LH / 2; continue; } c.text(t.t, M + k * (colW + LYR_GAP) + t.x, y, LYR_KEY); y += LYR_LH; }
   });
 }
-// A static, decorative soundwave filling the space under the song details. Bar heights come
-// from the title, so each song gets its own shape and it never changes between refreshes.
+// A static, decorative soundwave filling the space under the song details: a dense recorded-audio
+// look, one thin spike per pixel column around a centre line, with two loud swells that taper to a
+// point at both ends. The shape is seeded from the title, so it never changes between refreshes.
 function soundwave(c, x, y, w, h, seed) {
   if (h < 60) return;
   let r = 2166136261;
   for (const ch of seed) r = Math.imul(r ^ ch.codePointAt(0), 16777619);
   const rnd = () => ((r = Math.imul(r ^ (r >>> 15), 2246822507) ^ Math.imul(r ^ (r >>> 13), 3266489909)) >>> 0) / 4294967296;
-  const BW = 8, GAP = 6, n = Math.floor((w + GAP) / (BW + GAP)), mid = y + h / 2;
-  for (let i = 0; i < n; i++) {
-    const env = Math.sin(Math.PI * (i + 0.5) / n) * 0.7 + 0.3; // taller in the middle
-    const bh = Math.max(6, Math.round(h * env * (0.25 + 0.75 * rnd())));
-    c.rect(x + i * (BW + GAP), Math.round(mid - bh / 2), BW, bh, 0);
+  const mid = y + h / 2, half = h / 2;
+  // Two swells at seeded spots, plus a quieter bed between them.
+  const p1 = 0.27 + 0.08 * rnd(), p2 = 0.66 + 0.08 * rnd(), s1 = 0.12 + 0.04 * rnd(), s2 = 0.11 + 0.04 * rnd();
+  const g = (t, p, sd) => Math.exp(-((t - p) ** 2) / (2 * sd * sd));
+  let slowA = 0.5, slowB = 0.5;
+  for (let i = 0; i < w; i++) {
+    const t = (i + 0.5) / w;
+    const taper = Math.min(1, Math.sin(Math.PI * t) * 1.6);
+    const env = taper * (0.18 + 0.82 * Math.max(g(t, p1, s1), 0.95 * g(t, p2, s2), 0.35 * g(t, 0.5, 0.25)));
+    slowA += (rnd() - 0.5) * 0.25; slowA = Math.min(1, Math.max(0.35, slowA));
+    slowB += (rnd() - 0.5) * 0.25; slowB = Math.min(1, Math.max(0.35, slowB));
+    const spike = (s) => { const q = rnd(); return s * (q > 0.92 ? 1 : 0.5 + 0.45 * q * q); };
+    const up = Math.max(1, Math.round(half * env * spike(slowA))), dn = Math.max(1, Math.round(half * env * spike(slowB)));
+    c.rect(x + i, Math.round(mid - up), 1, up + dn, 0);
   }
 }
 // Index of the lyric line being sung (synced lyrics), or a rough guess from how far into the song it is.
