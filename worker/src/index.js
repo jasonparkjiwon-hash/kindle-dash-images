@@ -56,7 +56,8 @@ export class Dash extends DurableObject {
     ctx.blockConcurrencyWhile(async () => {
       this.state = (await ctx.storage.get("state")) || {};
       this.state.page ||= env.DEFAULT_PAGE || "home";
-      this.state.tz ||= env.TZ || "Asia/Seoul";
+      // The deploy's TZ applies until a time zone is picked on the phone page.
+      if (!this.state.tzChosen) this.state.tz = env.TZ || "Africa/Juba";
     });
   }
 
@@ -132,7 +133,7 @@ export class Dash extends DurableObject {
     if (page && !validPage(page)) return text(`unknown page ${page}`, 400);
     if (tz && !validTz(tz)) return text(`unknown time zone ${tz}`, 400);
     if (page) this.state.page = page;
-    if (tz) this.state.tz = tz;
+    if (tz) { this.state.tz = tz; this.state.tzChosen = true; }
     await this.ctx.storage.put("state", this.state);
     return json({ ok: true, showing: this.state.page, tz: this.state.tz });
   }
