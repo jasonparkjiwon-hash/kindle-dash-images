@@ -54,29 +54,19 @@ The live candlestick charts are still there by name (`KS11`, `000660_KS`, `IXIC`
 curl -fsSL https://raw.githubusercontent.com/jasonparkjiwon-hash/kindle-dash-images/main/kindle/install.sh | KDASH_URL=https://kindle-dash.<your-subdomain>.workers.dev/kindle.png KDASH_KEY=<your SHOW_KEY> sh
 ```
 
-To go back to `current.png` from the repo, clear `URL=` in `/mnt/us/kindledash/config` and restart (`kdash stop`, then `kdash start`).
-
-**Swipe on the Kindle:** with `SHOW_KEY=` set in `/mnt/us/kindledash/config` (or `KDASH_KEY=` on the install line), swipe left for the next page and right for the previous one; hold a finger still for 3 seconds to stop the dashboard and get the Kindle back. `kindle/swipe.lua` runs on KOReader's LuaJIT, finds the touchscreen in `/proc/bus/input/devices`, and grabs it. The Kindle's home screen holds the touchscreen too, so while swipe is on kdash stops it (`STOP_GUI=auto`) and starts it again when the dashboard stops; Wi-Fi and SSH keep running. Set `SWIPE_DEBUG=1` to log every touch. The Kindle keeps a copy of each page (`SWIPE_PAGES`, all refreshed every check), so a swipe draws the next page straight away without the black flash (every `SWIPE_FULL_EVERY`th swipe flashes to clear ghosting), then tells the Worker so the phone page agrees and a fresh copy follows a moment later. Its log lines (`kdash status`) show each swipe; if swipes go the wrong way or are missed, set `SWIPE_FLIP=1`, `SWIPE_SWAP_XY=1` or a smaller `SWIPE_MIN=` in the config.
+**Swipe on the Kindle:** with `SHOW_KEY=` set in `/mnt/us/kindledash/config` (or `KDASH_KEY=` on the install line), swipe left for the next page and right for the previous one; hold a finger still for 3 seconds to stop the dashboard and get the Kindle back (it stays stopped until `kdash start` or a reboot). `kindle/swipe.lua` runs on KOReader's LuaJIT, finds the touchscreen in `/proc/bus/input/devices`, and grabs it. The Kindle's home screen holds the touchscreen too, so while swipe is on kdash stops it (`STOP_GUI=auto`) and starts it again when the dashboard stops; Wi-Fi and SSH keep running. Set `SWIPE_DEBUG=1` to log every touch. The Kindle keeps a copy of each page (`SWIPE_PAGES`, all refreshed every check), so a swipe draws the next page straight away without the black flash (every `SWIPE_FULL_EVERY`th swipe flashes to clear ghosting), then tells the Worker so the phone page agrees and a fresh copy follows a moment later. Its log lines (`kdash status`) show each swipe; if swipes go the wrong way or are missed, set `SWIPE_FLIP=1`, `SWIPE_SWAP_XY=1` or a smaller `SWIPE_MIN=` in the config.
 
 **Tailscale (SSH from anywhere):** `kindle/tailscale.sh` puts the Kindle on your tailnet at a fixed `100.x` address. It runs Tailscale's static `arm` build in userspace mode, and connections to that address reach the Kindle's own SSH server (log in as root with your usual password). Setup, once, over SSH: make an auth key at https://login.tailscale.com/admin/settings/keys, then run `sh /mnt/us/kindledash/tailscale.sh setup tskey-auth-…` on the Kindle. The key is used once and deleted. The dashboard starts Tailscale on every boot after that. In the admin console, turn off key expiry for the `kindle` machine. `tailscale.sh status|ip|stop|remove` manage it.
 
 **Free-plan use:** a check every 15 s fetches all four pages, about 23,000 requests a day, under the 100,000 a day the free plan allows.
 
-## What the Kindle shows: `current.png`
-
-The Kindle shows one file, `current.png` at the top of this repo. Change that file and the Kindle picks it up on its next check. Ways to change it:
-
-- **Phone or browser:** Actions tab → **Show on Kindle** → Run workflow → pick a page, or paste another repo path or any https image link. Links are fitted to the screen size.
-- **Mac with the GitHub CLI:** `gh workflow run show.yml -R jasonparkjiwon-hash/kindle-dash-images -f page=samples/news.png`
-- **By hand:** upload a 1236x1648 PNG named `current.png` on github.com (Add file → Upload files).
-
-If `current.png` is one of the charts, the chart workflow refreshes it along with the chart. The chart workflow won't overwrite a `current.png` change that lands while it is running; it skips that push and tries again on its next run.
-
 ## Run it on the Kindle with no computer
 
-`kindle/` holds a small script that runs on the Kindle itself. It checks `current.png` through GitHub's API (which sees a new commit right away, unlike raw.githubusercontent.com, which can lag about 5 minutes), redraws only when the image changed, keeps the Kindle awake, keeps the last image when Wi-Fi drops, and starts again after a reboot (an upstart job in `/etc/upstart/kindledash.conf`). It also restarts Jobman's Wi-Fi SSH at boot.
+`kindle/` holds a small script that runs on the Kindle itself. It checks the Worker's image every 15 seconds, redraws only when the image changed, keeps the Kindle awake, keeps the last image when Wi-Fi drops, and starts again after a reboot (an upstart job in `/etc/upstart/kindledash.conf`). It also restarts Jobman's Wi-Fi SSH at boot.
 
-How fast: GitHub allows 60 anonymous API calls an hour per home IP, so it checks every 90 seconds by default. Put a GitHub token (no scopes needed) in `TOKEN=` in the config and it checks every 15 seconds; unchanged checks then don't count against the limit. If the limit is hit, it falls back to the raw link for that check.
+Page content and layout live in the Worker, so changing them needs only a Worker deploy. Adding, removing or renaming a page also needs `SWIPE_PAGES=` in the Kindle's config (then `kdash stop` and `kdash start`). Changes to the files in `kindle/` need the installer run again.
+
+**Network:** the Kindle's own list of trusted certificates is too old for today's HTTPS, so the installer puts a current one (`cacert.pem`, from curl.se) next to the script and every request checks against it. If that check ever fails, kdash logs it once and skips certificate checks until it restarts. The router's DNS can time out, so kdash puts `PUBLIC_DNS` (1.1.1.1, 8.8.8.8) ahead of it in `/etc/resolv.conf`, checking before each fetch because the Kindle rewrites that file when Wi-Fi reconnects. Setting your router to hand out 1.1.1.1 fixes it for every device.
 
 Install over SSH (from a phone app such as Termius is fine):
 
@@ -84,4 +74,4 @@ Install over SSH (from a phone app such as Termius is fine):
 curl -fsSL https://raw.githubusercontent.com/jasonparkjiwon-hash/kindle-dash-images/main/kindle/install.sh | sh
 ```
 
-Control it with `sh /mnt/us/kindledash/kdash start|stop|status|redraw|disable|enable|uninstall`. Settings are in `/mnt/us/kindledash/config` (an old rotating-pages config is moved to `config.old` on install). To stop it without SSH, plug the Kindle in as a USB drive and add an empty file named `disabled` in the `kindledash` folder.
+Control it with `sh /mnt/us/kindledash/kdash start|stop|status|redraw|disable|enable|uninstall`. Settings are in `/mnt/us/kindledash/config` (an existing config is kept when you reinstall). To stop it without SSH, plug the Kindle in as a USB drive and add an empty file named `disabled` in the `kindledash` folder.

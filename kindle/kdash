@@ -1,26 +1,23 @@
 #!/bin/sh
-# kdash: keep one image from GitHub on a jailbroken Kindle's screen, with no computer.
-# It checks one link (current.png in the repo by default) every INTERVAL seconds
-# and redraws only when the image changed.
+# kdash: keep the Cloudflare Worker's live image on a jailbroken Kindle's screen, with no computer.
+# It checks one link (URL) every INTERVAL seconds and redraws only when the image changed.
 # Usage: sh /mnt/us/kindledash/kdash {run|start|stop|status|redraw|step next|step prev|disable|enable|uninstall}
 D=/mnt/us/kindledash
 C=$D/cache
 PIDF=/var/tmp/kdash.pid
 LOG=/var/tmp/kdash.log
 [ -f "$D/config" ] && . "$D/config"
-REPO=${REPO:-jasonparkjiwon-hash/kindle-dash-images}
-BRANCH=${BRANCH:-main}
-FILE=${FILE:-current.png}
-URL=${URL:-}          # set to use another image link instead of the repo file (e.g. the Cloudflare Worker)
-TOKEN=${TOKEN:-}      # optional GitHub token: allows checking every 15s instead of 90s
-if [ -z "$INTERVAL" ]; then if [ -n "$URL" ] || [ -n "$TOKEN" ]; then INTERVAL=15; else INTERVAL=90; fi; fi
+URL=${URL:-https://kindle-dash.jasonparkjiwon.workers.dev/kindle.png}  # the image to show
+INTERVAL=${INTERVAL:-15}
+CACERT=${CACERT:-$D/cacert.pem}  # current CA certificates; the Kindle's own list is too old for today's sites
+PUBLIC_DNS=${PUBLIC_DNS-1.1.1.1 8.8.8.8}  # asked before the router's DNS (blank = leave DNS alone)
 FULL_EVERY=${FULL_EVERY:-1}
 REDRAW_EVERY=${REDRAW_EVERY:-1800}
 WIFI_SSH=${WIFI_SSH:-1}
 STOP_GUI=${STOP_GUI:-auto}  # auto = stop the home screen while swipe is on, so touches only reach the dashboard
 GUIF=/var/tmp/kdash.gui-stopped
 SHOW_KEY=${SHOW_KEY:-}  # the Worker's SHOW_KEY: lets swipes on the Kindle change the page
-SWIPE=${SWIPE:-1}       # 1 = swipe left/right to change page (needs URL, SHOW_KEY and KOReader's LuaJIT)
+SWIPE=${SWIPE:-1}       # 1 = swipe left/right to change page (needs SHOW_KEY and KOReader's LuaJIT)
 LUAJIT=${LUAJIT:-/mnt/us/koreader/luajit}
 SWIPE_PAGES=${SWIPE_PAGES:-home news nowplaying agents}  # the Worker's pages, in swipe order; kept on the Kindle so a swipe is instant
 SWIPE_FULL_EVERY=${SWIPE_FULL_EVERY:-5}  # a swipe draws without the black flash; every Nth swipe flashes to clear ghosting
@@ -32,6 +29,8 @@ nap() { usleep 200000 2>/dev/null || sleep 0.2 2>/dev/null || { sleep 1; i=$((i+
 
 log() { echo "$(date '+%m-%d %H:%M:%S') $*" >> "$LOG"; }
 running() { [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; }
+# /var/tmp/kdash.stop marks a stop by hand (kdash stop or the 3-second hold). It stays until
+# "kdash start" or a reboot, so the boot job doesn't start the dashboard again when the home screen comes back.
 stopped() { [ -f "$D/disabled" ] || [ -f /var/tmp/kdash.stop ]; }
 
 wifi_ssh() {
@@ -49,30 +48,6 @@ wifi_ssh() {
   log "Wi-Fi SSH started on port $PORT"
 }
 
-net_fix() {
-  # Switching Jobman's SSH to USB can leave Wi-Fi connected but with no default route, so nothing
-  # resolves. Put the route back through the Wi-Fi router (the gateway the Kindle's own routes use).
-  { ip route 2>/dev/null | grep -q '^default'; } || { route -n 2>/dev/null | grep -q '^0\.0\.0\.0'; } && return 0
-  ip -4 addr show wlan0 2>/dev/null | grep -q 'inet ' || { lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; return 0; }
-  GW=$(ip route 2>/dev/null | sed -n 's/.* via \([0-9.]*\) dev wlan0.*/\1/p' | head -n 1)
-  [ -z "$GW" ] && GW=$(sed -n 's/^nameserver \([0-9.]*\).*/\1/p' /etc/resolv.conf 2>/dev/null | head -n 1)
-  [ -n "$GW" ] || return 0
-  route add default gw "$GW" dev wlan0 2>/dev/null || ip route add default via "$GW" dev wlan0 2>/dev/null
-  log "no default route; added one via $GW on Wi-Fi"
-}
-
-wifi_kick() {
-  # The radio can stay joined to the network while it stops sending (iwconfig shows Tx-Power=off),
-  # so every lookup fails. After 3 failed checks in a row with no answer from the router, restart Wi-Fi
-  # (at most every 5 minutes).
-  NETFAIL=$((${NETFAIL:-0}+1)); [ "$NETFAIL" -ge 3 ] || return 0
-  [ $(( $(date +%s) - ${KICKED:-0} )) -ge 300 ] || return 0
-  GW=$(route -n 2>/dev/null | awk '$1=="0.0.0.0"{print $2; exit}'); GW=${GW:-$(sed -n 's/^nameserver \([0-9.]*\).*/\1/p' /etc/resolv.conf 2>/dev/null | head -n 1)}
-  [ -n "$GW" ] && ping -c 2 -W 3 "$GW" >/dev/null 2>&1 && return 0
-  KICKED=$(date +%s); log "no answer from the router ${GW:-?}; restarting Wi-Fi"
-  lipc-set-prop com.lab126.cmd wirelessEnable 0 2>/dev/null; sleep 5; lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; sleep 20
-}
-
 battery() {  # sets BAT (0-100) and CHG (0/1); empty if unknown
   BAT=$(cat /sys/class/power_supply/*/capacity 2>/dev/null | grep -m1 '^[0-9]')
   [ -z "$BAT" ] && BAT=$(lipc-get-prop com.lab126.powerd battLevel 2>/dev/null)
@@ -87,7 +62,7 @@ touch_dev() {  # the touchscreen's event device, by name
 }
 
 swipe_ok() {  # sets dev; returns 0 when swipe can run
-  [ "$SWIPE" = 1 ] && [ -n "$URL" ] || return 1
+  [ "$SWIPE" = 1 ] || return 1
   [ -n "$SHOW_KEY" ] || { log "swipe off: set SHOW_KEY= in the config to change pages by swiping"; return 1; }
   [ -x "$LUAJIT" ] || { log "swipe off: KOReader's LuaJIT not found at $LUAJIT"; return 1; }
   dev=$(touch_dev); [ -n "$dev" ] || { log "swipe off: touchscreen not found (set TOUCH_DEV=/dev/input/eventN)"; return 1; }
@@ -112,80 +87,48 @@ start_swipe() {
 
 stop_swipe() { [ -f "$SWPID" ] && kill "$(cat "$SWPID")" 2>/dev/null; rm -f "$SWPID"; }
 
-dns_fallback() {
-  # The router's DNS (192.168.1.1) sometimes times out. Add public resolvers after it; the Kindle
-  # rewrites this file when Wi-Fi reconnects, so this runs again whenever a lookup fails.
-  grep -q '^nameserver 1.1.1.1' /etc/resolv.conf 2>/dev/null && return 0
-  printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' >> /etc/resolv.conf 2>/dev/null && log "DNS lookup failed; added 1.1.1.1 and 8.8.8.8 as backup DNS"
+dns_first() {
+  # The router's DNS (192.168.1.1) sometimes times out. Put public resolvers ahead of it. The Kindle
+  # rewrites this file when Wi-Fi reconnects, so this is checked before every fetch.
+  [ -n "$PUBLIC_DNS" ] || return 0
+  set -- $PUBLIC_DNS
+  [ "$(sed -n 's/^nameserver *//p' /etc/resolv.conf 2>/dev/null | head -n 1)" = "$1" ] && return 0
+  { for a; do echo "nameserver $a"; done; grep -v -e "^nameserver *$1\$" -e "^nameserver *$2\$" /etc/resolv.conf 2>/dev/null; } > /var/tmp/kdash.resolv \
+    && cat /var/tmp/kdash.resolv > /etc/resolv.conf 2>/dev/null && log "DNS: asking $PUBLIC_DNS before the router"
 }
 
-curl1() { curl -sSL --connect-timeout 15 --max-time 30 -w '%{http_code} %{remote_ip}' "$@"; }
-
-cget() {  # curl that prints the HTTP status. On any curl error it retries without cert checks
-  # (old Kindle CA bundle) and over HTTP/1.1 (old curl builds can choke on HTTP/2). Error -> $C/err.
-  for u; do :; done; h=$(echo "$u" | sed 's|^[a-z]*://\([^/:?]*\).*|\1|')
-  out=$(curl1 "$@" 2>"$C/err"); rc=$?
-  if [ $rc -ne 0 ]; then
-    out=$(curl1 -k --http1.1 "$@" 2>>"$C/err"); rc=$?
-    [ $rc -eq 2 ] && { out=$(curl1 -k "$@" 2>>"$C/err"); rc=$?; }  # curl without --http1.1
+cget() {  # curl that prints the HTTP status ("000" if it couldn't connect); curl's error goes to $C/err
+  set -- -sSL --connect-timeout 15 --max-time 30 -w '%{http_code}' "$@"
+  # cget runs in $( ), so "stop checking certificates" is kept in a file ($C/nocert, cleared at start).
+  if [ -s "$CACERT" ] && [ ! -f "$C/nocert" ]; then set -- --cacert "$CACERT" "$@"
+  else [ -f "$C/nocert" ] || { log "no $CACERT (rerun the installer); not checking certificates"; touch "$C/nocert"; }; set -- -k "$@"; fi
+  curl "$@" 2>"$C/err"; rc=$?; echo $rc > "$C/rc"
+  # 60/77: the certificate file didn't work with this curl. Say so once and stop checking certificates
+  # until the next start, rather than retrying every request.
+  if { [ $rc -eq 60 ] || [ $rc -eq 77 ]; } && [ ! -f "$C/nocert" ]; then
+    touch "$C/nocert"; log "certificate check failed (curl $rc: $(head -n 1 "$C/err" | cut -c1-100)); not checking certificates until restart"
   fi
-  # Name lookup failed (6) or timed out (28): add backup DNS, and try the address this host had last time.
-  if [ $rc -eq 6 ] || [ $rc -eq 28 ]; then
-    dns_fallback
-    if [ -s "$C/ip.$h" ]; then
-      a=$(cat "$C/ip.$h")
-      out=$(curl1 -k --resolve "$h:443:$a" --resolve "$h:80:$a" "$@" 2>>"$C/err"); rc=$?
-      [ $rc -eq 0 ] && log "DNS failed for $h; used its saved address $a"
-    fi
-  fi
-  a=${out##* }; out=${out%% *}
-  [ $rc -eq 0 ] && echo "$a" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' && echo "$a" > "$C/ip.$h"
-  echo "$rc" > "$C/rc"
-  echo "$out"
+  return 0
 }
 
 fetch() {  # returns 0 with a downloaded image in $C/new, 1 if unchanged or failed
   rm -f "$C/new" "$C/hdr"
-  if [ -n "$URL" ]; then
-    # Send the last ETag; a server that supports it (the Worker does) answers 304 when nothing changed.
-    set --
-    [ -s "$C/etag" ] && [ -s "$IMG" ] && set -- -H "If-None-Match: $(cat "$C/etag")"
-    case $URL in *\?*) q='&' ;; *) q='?' ;; esac
-    battery; q="${q}bat=$BAT&chg=$CHG&"  # the Worker draws the battery level in a corner
-    # Wi-Fi address, so the phone page can show where to SSH when the router hands out a new one.
-    IP=$(ip -4 addr show wlan0 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -n 1)
-    [ -z "$IP" ] && IP=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p' | head -n 1)
-    [ -n "$IP" ] && q="${q}ip=$IP&"
-    code=$(cget -o "$C/new" -D "$C/hdr" "$@" "$URL${q}t=$(date +%s)")
-    # If HTTPS can't connect at all (very old TLS on the Kindle), try plain HTTP; the image isn't secret.
-    if [ "$code" = 000 ] && [ "${URL#https://}" != "$URL" ]; then
-      [ -z "$HTTP_LOGGED" ] && log "HTTPS failed (curl $(cat "$C/rc"): $(tail -n 1 "$C/err" | cut -c1-120)), trying plain HTTP"; HTTP_LOGGED=1
-      code=$(cget -o "$C/new" -D "$C/hdr" "$@" "http://${URL#https://}${q}t=$(date +%s)")
-    fi
-    case $code in
-      200) tr -d '\r' < "$C/hdr" | sed -n 's/^[Ee][Tt][Aa][Gg]: *//p' | tail -n 1 > "$C/etag" ;;
-      304) NETFAIL=0; return 1 ;;
-    esac
-  else
-    # GitHub's API answers with the latest commit right away; raw.githubusercontent.com can lag ~5 min.
-    set -- -H "Accept: application/vnd.github.raw"
-    [ -n "$TOKEN" ] && set -- "$@" -H "Authorization: Bearer $TOKEN"
-    [ -s "$C/etag" ] && [ -s "$IMG" ] && set -- "$@" -H "If-None-Match: $(cat "$C/etag")"
-    code=$(cget -o "$C/new" -D "$C/hdr" "$@" "https://api.github.com/repos/$REPO/contents/$FILE?ref=$BRANCH")
-    case $code in
-      200) tr -d '\r' < "$C/hdr" | sed -n 's/^[Ee][Tt][Aa][Gg]: *//p' | tail -n 1 > "$C/etag" ;;
-      304) NETFAIL=0; return 1 ;;
-      403|429)
-        [ -z "$LIMIT_LOGGED" ] && log "GitHub API limit reached, using the raw link (can lag ~5 min)"; LIMIT_LOGGED=1
-        rm -f "$C/new"
-        code=$(cget -o "$C/new" "https://raw.githubusercontent.com/$REPO/$BRANCH/$FILE?t=$(date +%s)") ;;
-    esac
-  fi
-  [ "$code" = 200 ] && NETFAIL=0
-  [ "$code" = 200 ] && [ -s "$C/new" ] && { LIMIT_LOGGED=; return 0; }
+  # Send the last ETag; the Worker answers 304 when nothing changed.
+  set --
+  [ -s "$C/etag" ] && [ -s "$IMG" ] && set -- -H "If-None-Match: $(cat "$C/etag")"
+  case $URL in *\?*) q='&' ;; *) q='?' ;; esac
+  battery; q="${q}bat=$BAT&chg=$CHG&"  # the Worker draws the battery level in a corner
+  # Wi-Fi address, so the phone page can show where to SSH when the router hands out a new one.
+  IP=$(ip -4 addr show wlan0 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -n 1)
+  [ -z "$IP" ] && IP=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p' | head -n 1)
+  [ -n "$IP" ] && q="${q}ip=$IP&"
+  code=$(cget -o "$C/new" -D "$C/hdr" "$@" "$URL${q}t=$(date +%s)")
+  case $code in
+    200) [ -s "$C/new" ] && { hdr etag > "$C/etag"; return 0; } ;;
+    304) return 1 ;;
+  esac
   rm -f "$C/new"; log "fetch failed (HTTP ${code:-none}, curl $(cat "$C/rc" 2>/dev/null): $(tail -n 1 "$C/err" 2>/dev/null | cut -c1-120)), keeping the last image"
   lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null
-  [ "$code" = 000 ] && wifi_kick
   return 1
 }
 
@@ -234,8 +177,14 @@ step() {  # step next|prev: draw the next/previous page from the Kindle's copy r
 run() {
   [ -f "$D/disabled" ] && { log "disabled, not starting"; exit 0; }
   running && { echo "already running"; exit 0; }
-  echo $$ > "$PIDF"; mkdir -p "$C"
-  log "start: checking ${URL:-$REPO/$FILE@$BRANCH} every ${INTERVAL}s"
+  # Starting the home screen again after a stop by hand also fires the boot job; don't come back then.
+  if [ -f /var/tmp/kdash.stop ]; then
+    booted=$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) ))
+    [ "$(date -r /var/tmp/kdash.stop +%s 2>/dev/null || echo 0)" -ge "$booted" ] && { log "stopped by hand; not starting until 'kdash start' or a reboot"; exit 0; }
+    rm -f /var/tmp/kdash.stop  # left from before a reboot
+  fi
+  echo $$ > "$PIDF"; mkdir -p "$C"; rm -f "$C/nocert" "$C"/ip.*  # ip.*: saved addresses from an older version
+  log "start: checking $URL every ${INTERVAL}s"
   [ "$1" = now ] || sleep "${BOOT_DELAY:-0}"
   lipc-set-prop com.lab126.powerd preventScreenSaver 1 2>/dev/null
   SWIPE_READY=0; swipe_ok && SWIPE_READY=1
@@ -246,8 +195,8 @@ run() {
   [ -f "$D/tailscale/enabled" ] && sh "$D/tailscale.sh" start >/dev/null 2>&1 &  # Tailscale, if set up
   n=0
   while ! stopped; do
-    net_fix
-    if fetch && [ -n "$URL" ]; then
+    dns_first
+    if fetch; then
       xp=$(hdr x-page)
       if [ -n "$xp" ] && [ "$xp" != "$(cat "$C/page" 2>/dev/null)" ] && recent_swipe 20; then
         rm -f "$C/new" "$C/etag"  # an old page from before a swipe the Worker hasn't heard about yet
@@ -277,7 +226,7 @@ run() {
 
 cleanup() {
   stop_swipe
-  rm -f "$PIDF" /var/tmp/kdash.stop
+  rm -f "$PIDF"
   lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null
   start_gui
   log "stopped"
@@ -290,7 +239,7 @@ case "$1" in
   status) running && echo "running (pid $(cat "$PIDF")), checking every ${INTERVAL}s" || echo "not running"; [ -f "$D/disabled" ] && echo "disabled at boot"; tail -n 5 "$LOG" 2>/dev/null ;;
   redraw) draw f; echo "redrawn" ;;
   step)  # step next|prev: show the next/previous page now, then switch the Worker to it
-    [ -n "$URL" ] && [ -n "$SHOW_KEY" ] || { echo "needs URL and SHOW_KEY in the config"; exit 1; }
+    [ -n "$SHOW_KEY" ] || { echo "needs SHOW_KEY in the config"; exit 1; }
     mkdir -p "$C"; dir=${2:-next}; step; echo "showing $page" ;;
   disable) touch "$D/disabled"; sh "$D/kdash" stop; echo "won't start on boot (enable to undo)" ;;
   enable) rm -f "$D/disabled"; echo "will start on boot"; sh "$D/kdash" start ;;

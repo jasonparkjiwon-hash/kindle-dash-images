@@ -1,13 +1,9 @@
 # kdash settings. Edit, then: sh /mnt/us/kindledash/kdash stop && sh /mnt/us/kindledash/kdash start
-# The Kindle shows whatever is at current.png in the repo. Change that file to change the screen.
-REPO=jasonparkjiwon-hash/kindle-dash-images
-BRANCH=main
-FILE=current.png
-URL=             # optional: another image link to show instead, e.g. https://kindle-dash.<you>.workers.dev/kindle.png (1236x1648 grayscale PNG works best)
-TOKEN=           # optional GitHub token (no scopes needed): lets it check every 15s instead of every 90s
-INTERVAL=        # seconds between checks; blank = 15 with URL or a token, 90 otherwise
+URL=https://kindle-dash.jasonparkjiwon.workers.dev/kindle.png  # the image to show (the Cloudflare Worker)
+INTERVAL=15      # seconds between checks
 FULL_EVERY=1     # flashing full refresh on every Nth new image (1 = always, clears ghosting)
 REDRAW_EVERY=1800  # quietly repaint the same image every N seconds (0 = never)
+PUBLIC_DNS="1.1.1.1 8.8.8.8"  # DNS asked before the router's (blank = leave DNS alone)
 WIFI_SSH=1       # restart Jobman's Wi-Fi SSH at boot and if it dies
 STOP_GUI=auto    # auto = stop the Kindle home screen while swipe is on (it would take the touches); 1 = always; 0 = never
 BOOT_DELAY=45    # seconds to wait after boot for Wi-Fi
