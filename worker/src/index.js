@@ -15,6 +15,7 @@
 // images in memory, so a page is drawn at most once a minute however often the Kindle asks.
 import { DurableObject } from "cloudflare:workers";
 import fontBin from "./font.bin";
+import hangulBin from "./hangul.bin";
 import { loadFont } from "./canvas.js";
 import { renderHome, renderChart, renderMessage, renderNews, renderNowPlaying, renderAgents, SAMPLE_AGENTS } from "./pages.js";
 import { TICKERS, tickerById, quote, daily } from "./data.js";
@@ -22,7 +23,7 @@ import { headlines, nowPlaying, cover, DEFAULT_FEEDS } from "./feeds.js";
 import { controlPage } from "./control.js";
 import { spotifyReady, loginUrl, finishLogin, spotifyNow } from "./spotify.js";
 
-const font = loadFont(fontBin);
+const font = loadFont(fontBin, hangulBin);
 // The four main pages, in swipe order. Charts and repo images still work by name, just not in the picker.
 export const PAGES = [
   { name: "home", label: "Markets", sub: "Clock and live quotes" },
