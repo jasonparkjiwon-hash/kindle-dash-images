@@ -48,13 +48,25 @@ wifi_ssh() {
 net_fix() {
   # Switching Jobman's SSH to USB can leave Wi-Fi connected but with no default route, so nothing
   # resolves. Put the route back through the Wi-Fi router (the gateway the Kindle's own routes use).
-  ip route 2>/dev/null | grep -q '^default' && return 0
+  { ip route 2>/dev/null | grep -q '^default'; } || { route -n 2>/dev/null | grep -q '^0\.0\.0\.0'; } && return 0
   ip -4 addr show wlan0 2>/dev/null | grep -q 'inet ' || { lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; return 0; }
   GW=$(ip route 2>/dev/null | sed -n 's/.* via \([0-9.]*\) dev wlan0.*/\1/p' | head -n 1)
   [ -z "$GW" ] && GW=$(sed -n 's/^nameserver \([0-9.]*\).*/\1/p' /etc/resolv.conf 2>/dev/null | head -n 1)
   [ -n "$GW" ] || return 0
   route add default gw "$GW" dev wlan0 2>/dev/null || ip route add default via "$GW" dev wlan0 2>/dev/null
   log "no default route; added one via $GW on Wi-Fi"
+}
+
+wifi_kick() {
+  # The radio can stay joined to the network while it stops sending (iwconfig shows Tx-Power=off),
+  # so every lookup fails. After 3 failed checks in a row with no answer from the router, restart Wi-Fi
+  # (at most every 5 minutes).
+  NETFAIL=$((${NETFAIL:-0}+1)); [ "$NETFAIL" -ge 3 ] || return 0
+  [ $(( $(date +%s) - ${KICKED:-0} )) -ge 300 ] || return 0
+  GW=$(route -n 2>/dev/null | awk '$1=="0.0.0.0"{print $2; exit}'); GW=${GW:-$(sed -n 's/^nameserver \([0-9.]*\).*/\1/p' /etc/resolv.conf 2>/dev/null | head -n 1)}
+  [ -n "$GW" ] && ping -c 2 -W 3 "$GW" >/dev/null 2>&1 && return 0
+  KICKED=$(date +%s); log "no answer from the router ${GW:-?}; restarting Wi-Fi"
+  lipc-set-prop com.lab126.cmd wirelessEnable 0 2>/dev/null; sleep 5; lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; sleep 20
 }
 
 battery() {  # sets BAT (0-100) and CHG (0/1); empty if unknown
@@ -127,7 +139,7 @@ fetch() {  # returns 0 with a downloaded image in $C/new, 1 if unchanged or fail
     fi
     case $code in
       200) tr -d '\r' < "$C/hdr" | sed -n 's/^[Ee][Tt][Aa][Gg]: *//p' | tail -n 1 > "$C/etag" ;;
-      304) return 1 ;;
+      304) NETFAIL=0; return 1 ;;
     esac
   else
     # GitHub's API answers with the latest commit right away; raw.githubusercontent.com can lag ~5 min.
@@ -137,16 +149,18 @@ fetch() {  # returns 0 with a downloaded image in $C/new, 1 if unchanged or fail
     code=$(cget -o "$C/new" -D "$C/hdr" "$@" "https://api.github.com/repos/$REPO/contents/$FILE?ref=$BRANCH")
     case $code in
       200) tr -d '\r' < "$C/hdr" | sed -n 's/^[Ee][Tt][Aa][Gg]: *//p' | tail -n 1 > "$C/etag" ;;
-      304) return 1 ;;
+      304) NETFAIL=0; return 1 ;;
       403|429)
         [ -z "$LIMIT_LOGGED" ] && log "GitHub API limit reached, using the raw link (can lag ~5 min)"; LIMIT_LOGGED=1
         rm -f "$C/new"
         code=$(cget -o "$C/new" "https://raw.githubusercontent.com/$REPO/$BRANCH/$FILE?t=$(date +%s)") ;;
     esac
   fi
+  [ "$code" = 200 ] && NETFAIL=0
   [ "$code" = 200 ] && [ -s "$C/new" ] && { LIMIT_LOGGED=; return 0; }
   rm -f "$C/new"; log "fetch failed (HTTP ${code:-none}, curl $(cat "$C/rc" 2>/dev/null): $(tail -n 1 "$C/err" 2>/dev/null | cut -c1-120)), keeping the last image"
   lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null
+  [ "$code" = 000 ] && wifi_kick
   return 1
 }
 
