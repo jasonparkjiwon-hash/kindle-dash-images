@@ -1,6 +1,6 @@
 # kindle-dash-images
 
-Images for a Kindle e-ink dashboard (1072x1448, grayscale). Each chart is one ticker: 120 daily candles, 20- and 60-day moving averages, volume, and 6-month high and low.
+Images for a Kindle e-ink dashboard (1236x1648 for a Paperwhite 11th gen, grayscale; set in the `SIZE` file). Each chart is one ticker: 120 daily candles, 20- and 60-day moving averages, volume, and 6-month high and low.
 
 | File | Ticker |
 | --- | --- |
@@ -25,9 +25,9 @@ Price data: Yahoo Finance. Snapshot only; not investment advice.
 
 The Kindle shows one file, `current.png` at the top of this repo. Change that file and the Kindle picks it up on its next check. Ways to change it:
 
-- **Phone or browser:** Actions tab → **Show on Kindle** → Run workflow → pick a page, or paste another repo path or any https image link. Links are fitted to 1072x1448 grayscale.
+- **Phone or browser:** Actions tab → **Show on Kindle** → Run workflow → pick a page, or paste another repo path or any https image link. Links are fitted to the screen size.
 - **Mac with the GitHub CLI:** `gh workflow run show.yml -R jasonparkjiwon-hash/kindle-dash-images -f page=samples/news.png`
-- **By hand:** upload a 1072x1448 PNG named `current.png` on github.com (Add file → Upload files).
+- **By hand:** upload a 1236x1648 PNG named `current.png` on github.com (Add file → Upload files).
 
 If `current.png` is one of the charts, the chart workflow refreshes it along with the chart. The chart workflow won't overwrite a `current.png` change that lands while it is running; it skips that push and tries again on its next run.
 
