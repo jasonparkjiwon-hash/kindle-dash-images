@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-04T20:56:00Z",
+  "updated": "2026-12-04T21:00:00Z",
   "about": "Items Claude adds to the Kindle Inbox page. Public repo: no secrets or private details. status is todo, done or fyi. When Claude finishes an item it sets status done here (shows in Done, gone after 24 h).",
   "inbox": [
     {
@@ -8,9 +8,14 @@
       "note": "tested and merged"
     },
     {
+      "title": "Home screen comes back when the dashboard stops",
+      "status": "done",
+      "note": "tested on the Kindle"
+    },
+    {
       "title": "Set up Spotify for live Now playing",
-      "status": "todo",
-      "note": "app, two repo secrets, then the login link once"
+      "status": "done",
+      "note": "works"
     },
     {
       "title": "Add the inbox status line to Instinct's message",
@@ -30,7 +35,9 @@
     {
       "title": "Set up Tailscale on the Kindle",
       "status": "todo",
-      "note": "low priority"
+      "note": "only if needed, low priority",
+      "at": "2026-12-05T09:00:00+02:00",
+      "all_day": true
     },
     {
       "title": "News shows 10 stories, Inbox split in halves",
