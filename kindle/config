@@ -3,7 +3,7 @@ URL=https://kindle-dash.jasonparkjiwon.workers.dev/kindle.png  # the image to sh
 INTERVAL=5       # seconds between checks of the page on screen
 PREFETCH_EVERY=60  # seconds between refreshes of the other pages (for instant swipes)
 FULL_EVERY=20    # new images draw without the black flash; every Nth one flashes to clear ghosting (1 = always flash)
-REDRAW_EVERY=1800  # quietly repaint the same image every N seconds (0 = never)
+REDRAW_EVERY=0   # repaint the same image every N seconds (0 = never: the screen only changes when the image does)
 PUBLIC_DNS="1.1.1.1 8.8.8.8"  # DNS asked before the router's (blank = leave DNS alone)
 WIFI_SSH=1       # restart Jobman's Wi-Fi SSH at boot and if it dies
 STOP_GUI=auto    # auto = stop the Kindle home screen while swipe is on (it would take the touches); 1 = always; 0 = never

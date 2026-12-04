@@ -16,6 +16,7 @@ sed -i -e "s|^INTERVAL=15\$|INTERVAL=5|" -e "s|^INTERVAL=15[ #].*|INTERVAL=5    
 # Old defaults flashed the screen on every new image (FULL_EVERY=1) and every 5th swipe; now every 20th and 10th.
 sed -i -e "s|^FULL_EVERY=1\$|FULL_EVERY=20|" -e "s|^FULL_EVERY=1[ #].*|FULL_EVERY=20    # new images draw without the black flash; every Nth one flashes to clear ghosting (1 = always flash)|" \
   -e "s|^SWIPE_FULL_EVERY=5\$|SWIPE_FULL_EVERY=10|" -e "s|^SWIPE_FULL_EVERY=5[ #]\(.*\)|SWIPE_FULL_EVERY=10 \1|" "$D/config"
+sed -i -e "s|^REDRAW_EVERY=1800\$|REDRAW_EVERY=0|" -e "s|^REDRAW_EVERY=1800[ #].*|REDRAW_EVERY=0   # repaint the same image every N seconds (0 = never: the screen only changes when the image does)|" "$D/config"
 grep -q '^PREFETCH_EVERY=' "$D/config" || echo "PREFETCH_EVERY=60  # seconds between refreshes of the other pages (for instant swipes)" >> "$D/config"
 # Current CA certificates (Mozilla's list, as curl publishes it). The Kindle's own list is too old to
 # check today's HTTPS certificates; with this file kdash checks them instead of skipping the check.
