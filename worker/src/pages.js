@@ -215,24 +215,27 @@ export function renderNews(font, { items, tz, now, feeds, footer, bat }) {
   header(c, "Headlines", now, tz);
   if (!items.length) { c.text("No headlines right now.", M, 300, "b44"); c.text("The news feeds didn't answer; trying again soon.", M, 360, "r30", GRAY); battery(c, bat); return c; }
   const nowSec = now.getTime() / 1000, [top, ...rest] = items;
-  // lead story
+  // One small line over each story: TOPIC · Source · age. Headlines run the full width so ten fit.
+  const meta = (it, y, key) => {
+    let x = M;
+    if (it.topic) x += c.text(it.topic.toUpperCase(), x, y, key === "r26" ? "b26" : "r22", 0);
+    const rest = [it.source, it.at ? ago(nowSec - it.at / 1000) : ""].filter(Boolean).join(" · ");
+    c.text((it.topic ? " · " : "") + rest, x, y, key, GRAY);
+  };
   let y = 205;
-  const tagW = c.measure(top.source, "b26") + 24;
-  c.rect(M, y, tagW, 40); c.text(top.source, M + 12, y + 30, "b26", 255);
-  if (top.at) c.text(ago(nowSec - top.at / 1000), M + tagW + 16, y + 30, "r26", GRAY);
-  y += 110;
-  for (const line of c.wrap(top.title, "b64", W - 2 * M, 3)) { c.text(line, M, y, "b64"); y += 74; }
-  y += 6; c.rect(M, y - 30, W - 2 * M, 4);
-  // the rest, as rows: source + age on the left, headline on the right
-  const colX = M + 200, colW = W - M - colX;
-  for (const it of rest) {
-    const lines = c.wrap(it.title, "b36", colW, 2), hgt = 30 + Math.max(lines.length * 46, it.at && it.source.length > 12 ? 76 : 0) + 26;
-    if (y + hgt > H - 80) break;
-    const src = c.wrap(it.source, "b26", colX - M - 20, 2); // long outlet names ("Foreign Affairs") take two lines
-    src.forEach((l, i) => c.text(l, M, y + 36 + i * 30, "b26", 51));
-    if (it.at) c.text(ago(nowSec - it.at / 1000), M, y + 68 + (src.length - 1) * 30, "r22", GRAY);
-    lines.forEach((l, i) => c.text(l, colX, y + 38 + i * 46, "b36"));
-    y += hgt; c.rect(M, y - 14, W - 2 * M, 2, LIGHT);
+  meta(top, y + 26, "r26"); y += 96;
+  for (const line of c.wrap(top.title, "b44", W - 2 * M, 2)) { c.text(line, M, y, "b44"); y += 54; }
+  c.rect(M, y - 22, W - 2 * M, 4); y += 4;
+  // Spread spare room between the first nine rows (up to 14 px each), so ten stories always come first.
+  const rows = rest.slice(0, 9).map((it) => ({ it, lines: c.wrap(it.title, "b30", W - 2 * M, 2) }));
+  const need = rows.reduce((t, r) => t + 52 + r.lines.length * 38, 0);
+  const pad = rows.length ? Math.max(0, Math.min(14, Math.floor((H - 70 - y - need) / rows.length))) : 0;
+  for (const { it, lines } of rows) {
+    const hgt = 32 + lines.length * 38 + 20 + pad;
+    if (y + hgt > H - 70) break;
+    meta(it, y + 22 + pad / 2, "r22");
+    lines.forEach((l, i) => c.text(l, M, y + 60 + pad / 2 + i * 38, "b30"));
+    y += hgt; c.rect(M, y - 6, W - 2 * M, 2, LIGHT);
   }
   c.text(footer || `${feeds} · refreshes every 10 min`, M, H - 34, "r22", GRAY);
   battery(c, bat);
@@ -334,82 +337,76 @@ export function renderNowPlaying(font, { track, art, tz, now, bat, lyr, pos }) {
   return footer();
 }
 
-// ---------- agents: blob bots with thought bubbles ----------
-export const SAMPLE_AGENTS = {
-  usage: 62,
-  agents: [
-    { name: "Scout", status: "working", thought: "Source 9 of 14. Two disagree…" },
-    { name: "Ledger", status: "working", thought: "KOSPI +3.2%. Redrawing charts." },
-    { name: "Patch", status: "needs you", thought: "Tests pass. Can I merge?" },
-    { name: "Newsie", status: "working", thought: "6 of 8 headlines. Next: AP." },
-    { name: "Pulse", status: "done", thought: "7,412 steps, 6 h 50 m sleep." },
-    { name: "Dozer", status: "idle", thought: "Napping till new mail…" },
-  ],
-};
-// [bot x, bot y, radius, cloud x, cloud y, cloud w, direction the bot looks]
-const SLOTS = [[230, 590, 80, 50, 280, 450, 1], [900, 620, 64, 640, 300, 520, -1], [240, 1010, 74, 420, 760, 470, 1],
-  [1040, 1205, 62, 700, 938, 490, -1], [230, 1445, 66, 50, 1185, 440, 1], [740, 1462, 64, 545, 1205, 390, 1]];
-
-function cloud(c, x, y, w, h, tx, ty) {
-  const r = h * 0.27, n = Math.max(2, Math.round(w / (r * 1.3))), circles = [];
-  for (let i = 0; i <= n; i++) { const cx = x + r * 0.6 + (i * (w - r * 1.2)) / n; circles.push([cx, y + r * 0.55, r], [cx, y + h - r * 0.55, r * 0.95]); }
-  circles.push([x + r * 0.5, y + h / 2, r * 1.05], [x + w - r * 0.5, y + h / 2, r * 1.05]);
-  for (const [a, b, rr] of circles) c.circle(a, b, rr + 5, 0);
-  c.rect(x + r * 0.4 - 5, y + r * 0.4 - 5, w - r * 0.8 + 10, h - r * 0.8 + 10, 0);
-  for (const [a, b, rr] of circles) c.circle(a, b, rr, 255);
-  c.rect(x + r * 0.4, y + r * 0.4, w - r * 0.8, h - r * 0.8, 255);
-  // trailing bubbles toward the bot
-  const bx = x + w / 2, by = y + h, dx = tx - bx, dy = ty - by;
-  c.ring(bx + dx * 0.3, by + 18 + dy * 0.2, 15, 4); c.ring(bx + dx * 0.55, by + 26 + dy * 0.42, 9, 4);
+// ---------- inbox: what needs Jason today, as Instinct sees it ----------
+const dayKey = (ms, tz) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
+function whenLabel(it, now, tz) {
+  if (!it.at) return "";
+  const d = dayKey(it.at, tz), today = dayKey(now.getTime(), tz), tomorrow = dayKey(now.getTime() + 864e5, tz);
+  if (d === today) return it.allDay ? "Today" : timeIn(it.at / 1000, tz);
+  if (d === tomorrow) return "Tomorrow";
+  if (d < today) return "Overdue";
+  return dateIn(new Date(it.at), tz);
 }
 
-function bot(c, cx, cy, r, status, dir) {
-  const idle = status === "idle", sx = idle ? 1.3 : 1, sy = idle ? 0.62 : status === "needs you" ? 1.12 : 1;
-  if (idle) c.roundRect(cx - r * 1.8, cy + r * sy - 6, r * 3.6, 36, 18, 204);
-  c.ellipse(cx, cy + (r * (sy * 1) - r) * 0, r * sx, r * sy, 0);
-  c.ellipse(cx, cy + r * sy + (idle ? 38 : 16), r * 0.8, r * 0.12, 204); // shadow
-  const ex = cx + dir * r * 0.18, ey = cy - r * sy * 0.4, gap = r * 0.32, lw = r * 0.15;
-  if (status === "idle") {
-    for (const k of [-1, 1]) c.line(ex + k * gap - r * 0.11, ey + r * 0.15, ex + k * gap + r * 0.11, ey + r * 0.15, lw, 255);
-    c.text("z", cx + r * 1.35, cy - r * 0.5, "b36"); c.text("z", cx + r * 1.7, cy - r * 0.95, "b26");
-  } else if (status === "done") {
-    for (const k of [-1, 1]) { const x0 = ex + k * gap; c.polyline([[x0 - r * 0.12, ey + r * 0.06], [x0, ey - r * 0.08], [x0 + r * 0.12, ey + r * 0.06]], lw, 255); }
-    c.ring(cx + dir * r * 1.75, cy + r * 0.45, r * 0.55, 6); c.polyline([[cx + dir * r * 1.75 - r * 0.45, cy + r * 0.3], [cx + dir * r * 1.75 + r * 0.45, cy + r * 0.3]], 5, 0);
-  } else {
-    const L = status === "needs you" ? r * 0.2 : r * 0.14;
-    for (const k of [-1, 1]) { const x0 = ex + k * gap, y0 = ey + (k * dir > 0 ? -r * 0.06 : 0); c.line(x0 - dir * L * 0.42, y0 - L, x0 + dir * L * 0.42, y0 + L, lw, 255); }
-    if (status === "needs you") c.text("!", cx - dir * r * 1.45, cy - r * 0.4, "b110");
-    else { // little motion marks
-      c.line(cx - dir * r * 1.25, cy + r * 0.1, cx - dir * r * 1.6, cy + r * 0.1, 5, 153);
-      c.line(cx - dir * r * 1.2, cy + r * 0.4, cx - dir * r * 1.5, cy + r * 0.4, 5, 153);
-    }
-  }
-}
-
-export function renderAgents(font, { data, tz, now, bat }) {
+export function renderInbox(font, { data, tz, now, bat }) {
   const c = new Canvas(W, H, font);
-  header(c, "Agent desk", now, tz);
-  // usage bar
-  const usage = data.usage, bx = M + 110, bw = W - 2 * M - 110 - 300;
-  if (usage != null) {
-    c.text("Usage", M, 212, "b30");
-    c.roundRect(bx, 188, bw, 30, 15, 0); c.roundRect(bx + 4, 192, bw - 8, 22, 11, 255);
-    const f = Math.max(0, Math.min(100, usage)) / 100; if (f > 0.03) c.roundRect(bx + 4, 192, (bw - 8) * f, 22, 11, 85);
-    c.text(`${Math.round(usage)}% left`, W - M, 212, "b30", 0, "right");
+  header(c, "Inbox", now, tz);
+  const nowMs = now.getTime(), items = data?.items;
+  if (!items) {
+    c.text("Waiting for Instinct.", M, 300, "b44");
+    c.text("Instinct fills this page with what needs you today.", M, 360, "r30", GRAY);
+    battery(c, bat); return c;
   }
-  c.rect(0, H - 110, W, 3); c.rect(0, H - 107, W, 107, 238);
-  const agents = (data.agents || []).slice(0, SLOTS.length);
-  agents.forEach((a, i) => {
-    const [x, y, r, kx, ky, kw, dir] = SLOTS[i], kh = 128;
-    cloud(c, kx, ky, kw, kh, x, y - r);
-    const head = `${a.name} · ${a.status}`;
-    c.text(c.wrap(head, "b30", kw - 70, 1)[0], kx + kw / 2, ky + 54, "b30", 0, "center");
-    c.text(c.wrap(a.thought || "", "r26", kw - 70, 1)[0] || "", kx + kw / 2, ky + 94, "r26", 51, "center");
-    bot(c, x, y, r, a.status, dir);
-  });
-  const counts = ["working", "needs you", "done", "idle"].map((s) => [s, agents.filter((a) => a.status === s).length]).filter(([, n]) => n);
-  const note = data.sample ? "sample agents" : data.updated ? `updated ${timeIn(data.updated, tz)}` : "";
-  c.text([counts.map(([s, n]) => `${n} ${s}`).join(" · ") || "No agents", note].filter(Boolean).join("  ·  "), M, H - 34, "r22", 51);
+  // Top half: what needs you. Bottom half: what got done and FYI (Jason, 2026-12-04).
+  const todo = items.filter((x) => x.status !== "done" && x.status !== "fyi");
+  const later = items.filter((x) => x.status === "done" || x.status === "fyi");
+  const MID = 900, colX = M + 210, colW = W - M - colX;
+
+  const urgent = todo.filter((x) => x.urgent).length;
+  c.text(todo.length ? `Needs you · ${todo.length}` : "Needs you", M, 222, "b36");
+  if (urgent) { const t = `${urgent} urgent`, w = c.measure(t, "b26") + 24; c.rect(W - M - w, 192, w, 40); c.text(t, W - M - 12, 222, "b26", 255, "right"); }
+  let y = 250, shown = 0;
+  if (!todo.length) c.text("Nothing needs you right now.", M, 300, "r36", GRAY);
+  for (const it of todo) {
+    const lines = c.wrap(it.title, "b36", colW, 2);
+    const meta = [it.from, it.note].filter(Boolean).join(" · ");
+    const metaLine = meta ? c.wrap(meta, "r26", colW, 1)[0] : "";
+    const wl = whenLabel(it, now, tz), x0 = M + (it.urgent ? 24 : 0);
+    const hgt = Math.max(24 + lines.length * 46 + (metaLine ? 38 : 0), wl && it.source ? 92 : 0) + 22;
+    if (y + hgt > MID - 50) break;
+    if (it.urgent) c.rect(M, y + 10, 8, hgt - 30, 0);
+    if (wl) c.text(wl, x0, y + 42, wl === "Overdue" ? "b30" : "b36");
+    if (it.source) c.text(c.wrap(it.source, "r22", colX - x0 - 16, 1)[0], x0, y + (wl ? 76 : 42), "r22", GRAY);
+    lines.forEach((l, i) => c.text(l, colX, y + 42 + i * 46, "b36"));
+    if (metaLine) c.text(metaLine, colX, y + 42 + lines.length * 46 - 4, "r26", 51);
+    y += hgt; shown++;
+    c.rect(M, y - 12, W - 2 * M, 2, LIGHT);
+  }
+  if (shown < todo.length) c.text(`+ ${todo.length - shown} more`, M, y + 30, "b30", GRAY);
+
+  // bottom half: done (struck through, gray) and FYI, one line each
+  const nDone = later.filter((x) => x.status === "done").length, nFyi = later.length - nDone;
+  c.rect(M, MID, W - 2 * M, 5);
+  c.text([nDone && `Done · ${nDone}`, nFyi && `FYI · ${nFyi}`].filter(Boolean).join("   ") || "Done and FYI", M, MID + 62, "b36");
+  y = MID + 90; shown = 0;
+  if (!later.length) c.text("Nothing yet.", M, MID + 140, "r36", GRAY);
+  const ordered = [...later.filter((x) => x.status === "fyi"), ...later.filter((x) => x.status === "done")];
+  for (const it of ordered) {
+    const done = it.status === "done", hgt = 64;
+    if (y + hgt > H - 76) break;
+    const tag = done ? "Done" : "FYI";
+    c.text(tag, M, y + 34, "b26", done ? GRAY : 0);
+    if (it.source) c.text(c.wrap(it.source, "r22", colX - M - 90, 1)[0], M + 80, y + 34, "r22", GRAY);
+    const txt = c.wrap([it.title, it.note || it.from].filter(Boolean).join(" · "), "r30", colW, 1)[0];
+    c.text(txt, colX, y + 36, "r30", done ? GRAY : 0);
+    if (done) c.rect(colX, y + 24, Math.min(c.measure(c.wrap(it.title, "r30", colW, 1)[0], "r30"), colW), 2, GRAY);
+    y += hgt; shown++;
+    c.rect(M, y - 8, W - 2 * M, 2, LIGHT);
+  }
+  if (shown < ordered.length) c.text(`+ ${ordered.length - shown} more`, M, y + 30, "b26", GRAY);
+
+  const stale = nowMs - data.at > 24 * 3600e3;
+  c.text(stale ? `From Instinct · not updated since ${dateIn(new Date(data.at), tz)} ${timeIn(data.at / 1000, tz)}` : `From Instinct · updated ${timeIn(data.at / 1000, tz)}`, M, H - 34, "r22", stale ? 0 : GRAY);
   battery(c, bat);
   return c;
 }

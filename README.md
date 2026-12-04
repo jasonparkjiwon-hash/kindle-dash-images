@@ -31,7 +31,7 @@ Price data: Yahoo Finance. Snapshot only; not investment advice.
 | `/` | Phone page: the four pages as big cards with live previews; tap one to show it. Settings hold the key, the clock's time zone and a by-hand Now playing. |
 | `/show?page=<name>&key=<SHOW_KEY>` | Switch from a script or shortcut. `page=next` / `page=prev` step through the four pages. Add `&tz=Asia/Seoul` (any IANA zone) to change the clock. |
 | `/nowplaying?key=…&title=…&artist=…&album=…` | Set the track by hand (GET or POST JSON), e.g. from an iPhone Shortcut. `clear=1` goes back to Last.fm or the sample. |
-| `/agents?key=…` (POST JSON) | Update the agent desk: `{"usage":62,"agents":[{"name":"Scout","status":"working","thought":"…"}]}`. Status is `working`, `needs you`, `done` or `idle`; up to 6 agents. |
+| `/instinct?key=…` (POST JSON) | Instinct's feed: `stocks`, `headlines` and `inbox` (see `worker/src/instinct.js`). `/instinct.json` shows what is stored. |
 | `/page/<name>.png` | Preview any page without switching. |
 | `/pages` | The pages, what's showing and the Kindle's last battery reading. |
 
@@ -40,7 +40,7 @@ The four pages, in swipe order:
 - **Markets** (`home`): big clock, date, and KOSPI, SK hynix, Nasdaq and S&P 500 with today's line. Quotes come from Yahoo Finance's chart API, cached for a minute. If Yahoo refuses the Worker, it falls back to `data/*.json` from the chart job and says the quotes are delayed.
 - **News** (`news`): live headlines from the RSS feeds in `NEWS_FEEDS` (`worker/wrangler.toml`; BBC World and NPR by default), refreshed every 10 minutes.
 - **Now playing** (`nowplaying`): a track you set by hand in the last 30 minutes; otherwise your ListenBrainz "playing now" or last listen when the `LISTENBRAINZ_USER` repo secret is set (free; link Spotify in ListenBrainz's settings); otherwise Last.fm if `LASTFM_USER` and `LASTFM_API_KEY` are set; otherwise a sample. Re-run Deploy Worker after adding a secret. Covers come from Last.fm or the iTunes Search API, converted to grayscale by wsrv.nl.
-- **Agents** (`agents`): the agent desk, blob bots with thought bubbles. Shows sample agents until something posts to `/agents`.
+- **Inbox** (`agents`, also `/page/inbox.png`): what needs you today, as Instinct sends it (email, calendar, reminders, the vault, things you said). Urgent items get a black bar. The page keeps the name `agents` so the Kindle's swipe list needs no change.
 
 The live candlestick charts are still there by name (`KS11`, `000660_KS`, `IXIC`, `GSPC`) for `/show` and `/page/`, just not on the phone page.
 

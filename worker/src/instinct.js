@@ -1,4 +1,4 @@
-// Instinct (Jason's personal agent) feeds the Markets and News pages.
+// Instinct (Jason's personal agent) feeds the Markets, News and Inbox pages.
 //
 //   POST /instinct?key=<INSTINCT_KEY>   body: the JSON below
 //   GET  /instinct?key=…&data=<url-encoded JSON>   same thing, for an agent that can only open links
@@ -6,18 +6,25 @@
 //   GET  /instinct.json                 what the Worker holds now (no key needed; it is what the screen shows)
 //
 // {
-//   "stocks": [                          up to 4 tiles, in order; replaces the list
+//   "stocks": [                          up to 6 tiles, in order; replaces the list
 //     {"symbol": "^KS11", "name": "KOSPI"},                          live price from Yahoo
 //     {"symbol": "005930.KS", "name": "Samsung", "price": 71200, "change_pct": -1.2}   Instinct's own numbers
 //   ],
 //   "headlines": [                       up to 12, most important first; replaces the list
-//     {"title": "…", "source": "Reuters", "url": "https://…", "at": "2026-12-04T10:05:00Z"}
+//     {"title": "…", "source": "Reuters", "topic": "Markets", "url": "https://…", "at": "2026-12-04T10:05:00Z"}
 //   ],
-//   "clear": "stocks" | "headlines" | "all"   go back to the built-in tickers / RSS feeds
+//   "inbox": [                           up to 20, what needs Jason today, most important first; replaces the list
+//     {"title": "Reply to Mina about Friday", "source": "Email", "from": "Mina Lee", "at": "2026-12-04T15:00:00+09:00",
+//      "note": "she asked twice", "urgent": true, "status": "todo"}
+//                                        status: "todo" (needs him, the default), "done" or "fyi"; todo fills the top
+//                                        half of the page, done and FYI the bottom half
+//   ],                                   source is free text: Email, Calendar, Reminders, Vault, "You said", …
+//                                        at = when it happens or is due (optional); [] means nothing needs him
+//   "clear": "stocks" | "headlines" | "inbox" | "all"   go back to the built-in tickers / RSS feeds / an empty inbox
 // }
-// Either part can be sent on its own; the other part is kept.
+// Any part can be sent on its own; the others are kept.
 
-export const MAX_STOCKS = 6, MAX_HEADLINES = 12;
+export const MAX_STOCKS = 6, MAX_HEADLINES = 12, MAX_INBOX = 20;
 export const HEADLINES_FRESH_H = 24; // after this long without an update, News falls back to the RSS feeds
 
 const str = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
@@ -33,7 +40,7 @@ export function parseFeed(d) {
   if (!d || typeof d !== "object" || Array.isArray(d)) throw new Error("send a JSON object with stocks and/or headlines");
   const out = {};
   if (d.clear != null) {
-    if (!["stocks", "headlines", "all"].includes(d.clear)) throw new Error('clear must be "stocks", "headlines" or "all"');
+    if (!["stocks", "headlines", "inbox", "all"].includes(d.clear)) throw new Error('clear must be "stocks", "headlines", "inbox" or "all"');
     out.clear = d.clear;
   }
   if (d.stocks != null) {
@@ -59,10 +66,17 @@ export function parseFeed(d) {
   if (d.headlines != null) {
     if (!Array.isArray(d.headlines)) throw new Error("headlines must be a list");
     out.headlines = d.headlines.slice(0, MAX_HEADLINES).map((h) => (typeof h === "string" ? { title: h } : h))
-      .map((h) => ({ title: str(h.title, 240), source: str(h.source || h.outlet, 24) || "Radar", url: /^https?:\/\//.test(h.url || "") ? str(h.url, 500) : "", at: when(h.at || h.published) }))
+      .map((h) => ({ title: str(h.title, 240), source: str(h.source || h.outlet, 24) || "Radar", topic: str(h.topic, 20), url: /^https?:\/\//.test(h.url || "") ? str(h.url, 500) : "", at: when(h.at || h.published) }))
       .filter((h) => h.title);
   }
-  if (!out.clear && !out.stocks && !out.headlines) throw new Error("nothing to update: send stocks, headlines or clear");
+  if (d.inbox != null) {
+    if (!Array.isArray(d.inbox)) throw new Error("inbox must be a list");
+    out.inbox = d.inbox.slice(0, MAX_INBOX).map((x) => (typeof x === "string" ? { title: x } : x || {}))
+      .map((x) => ({ title: str(x.title || x.subject, 200), status: ["done", "fyi"].includes(String(x.status).toLowerCase()) ? String(x.status).toLowerCase() : "todo", source: str(x.source, 20), from: str(x.from, 40), note: str(x.note, 120),
+        at: when(x.at || x.due || x.start), allDay: !!x.all_day || !!x.allDay, urgent: !!x.urgent || x.priority === "high" }))
+      .filter((x) => x.title);
+  }
+  if (!out.clear && !out.stocks && !out.headlines && !out.inbox) throw new Error("nothing to update: send stocks, headlines, inbox or clear");
   return out;
 }
 
@@ -71,8 +85,10 @@ export function applyFeed(cur = {}, upd, nowMs = Date.now()) {
   const s = { ...cur };
   if (upd.clear === "stocks" || upd.clear === "all") { delete s.stocks; delete s.stocksAt; }
   if (upd.clear === "headlines" || upd.clear === "all") { delete s.headlines; delete s.headlinesAt; }
+  if (upd.clear === "inbox" || upd.clear === "all") { delete s.inbox; delete s.inboxAt; }
   if (upd.stocks) { s.stocks = upd.stocks; s.stocksAt = nowMs; }
   if (upd.headlines) { s.headlines = upd.headlines; s.headlinesAt = nowMs; }
+  if (upd.inbox) { s.inbox = upd.inbox; s.inboxAt = nowMs; }
   return s;
 }
 
@@ -89,5 +105,5 @@ export const instinctForm = (msg = "") => `<!doctype html>
 ${msg ? `<p id="result"><b>${msg.replace(/[<&>]/g, (c) => ({ "<": "&lt;", "&": "&amp;", ">": "&gt;" })[c])}</b></p>` : ""}
 <form method="post" action="/instinct">
 <label>Key<br><input name="key" type="password" autocomplete="off"></label><br><br>
-<label>JSON<br><textarea name="data" placeholder='{"stocks":[{"symbol":"^KS11","name":"KOSPI"}],"headlines":[{"title":"…","source":"Reuters"}]}'></textarea></label>
+<label>JSON<br><textarea name="data" placeholder='{"stocks":[{"symbol":"^KS11","name":"KOSPI"}],"headlines":[{"title":"…","source":"Reuters"}],"inbox":[{"title":"…","source":"Email"}]}'></textarea></label>
 <button type="submit">Send</button></form></body></html>`;
