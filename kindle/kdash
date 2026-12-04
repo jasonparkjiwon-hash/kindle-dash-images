@@ -108,15 +108,36 @@ start_swipe() {
 
 stop_swipe() { [ -f "$SWPID" ] && kill "$(cat "$SWPID")" 2>/dev/null; rm -f "$SWPID"; }
 
+dns_fallback() {
+  # The router's DNS (192.168.1.1) sometimes times out. Add public resolvers after it; the Kindle
+  # rewrites this file when Wi-Fi reconnects, so this runs again whenever a lookup fails.
+  grep -q '^nameserver 1.1.1.1' /etc/resolv.conf 2>/dev/null && return 0
+  printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' >> /etc/resolv.conf 2>/dev/null && log "DNS lookup failed; added 1.1.1.1 and 8.8.8.8 as backup DNS"
+}
+
+curl1() { curl -sSL --connect-timeout 15 --max-time 30 -w '%{http_code} %{remote_ip}' "$@"; }
+
 cget() {  # curl that prints the HTTP status. On any curl error it retries without cert checks
   # (old Kindle CA bundle) and over HTTP/1.1 (old curl builds can choke on HTTP/2). Error -> $C/err.
-  code=$(curl -sSL --max-time 30 -w '%{http_code}' "$@" 2>"$C/err"); rc=$?
+  for u; do :; done; h=$(echo "$u" | sed 's|^[a-z]*://\([^/:?]*\).*|\1|')
+  out=$(curl1 "$@" 2>"$C/err"); rc=$?
   if [ $rc -ne 0 ]; then
-    code=$(curl -sSLk --http1.1 --max-time 30 -w '%{http_code}' "$@" 2>>"$C/err"); rc=$?
-    [ $rc -eq 2 ] && { code=$(curl -sSLk --max-time 30 -w '%{http_code}' "$@" 2>>"$C/err"); rc=$?; }  # curl without --http1.1
+    out=$(curl1 -k --http1.1 "$@" 2>>"$C/err"); rc=$?
+    [ $rc -eq 2 ] && { out=$(curl1 -k "$@" 2>>"$C/err"); rc=$?; }  # curl without --http1.1
   fi
+  # Name lookup failed (6) or timed out (28): add backup DNS, and try the address this host had last time.
+  if [ $rc -eq 6 ] || [ $rc -eq 28 ]; then
+    dns_fallback
+    if [ -s "$C/ip.$h" ]; then
+      a=$(cat "$C/ip.$h")
+      out=$(curl1 -k --resolve "$h:443:$a" --resolve "$h:80:$a" "$@" 2>>"$C/err"); rc=$?
+      [ $rc -eq 0 ] && log "DNS failed for $h; used its saved address $a"
+    fi
+  fi
+  a=${out##* }; out=${out%% *}
+  [ $rc -eq 0 ] && echo "$a" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' && echo "$a" > "$C/ip.$h"
   echo "$rc" > "$C/rc"
-  echo "$code"
+  echo "$out"
 }
 
 fetch() {  # returns 0 with a downloaded image in $C/new, 1 if unchanged or failed
