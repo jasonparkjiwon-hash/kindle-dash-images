@@ -11,6 +11,9 @@ mkdir -p "$D/cache"
 get "$REPO/kindle/kdash" "$D/kdash"
 # Keep an existing config.
 [ -f "$D/config" ] || get "$REPO/kindle/config" "$D/config"
+# The old default was a check every 15 s; now the page on screen is checked every 5 s and the others every 60 s.
+sed -i -e "s|^INTERVAL=15\$|INTERVAL=5|" -e "s|^INTERVAL=15[ #].*|INTERVAL=5       # seconds between checks of the page on screen|" "$D/config"
+grep -q '^PREFETCH_EVERY=' "$D/config" || echo "PREFETCH_EVERY=60  # seconds between refreshes of the other pages (for instant swipes)" >> "$D/config"
 # Current CA certificates (Mozilla's list, as curl publishes it). The Kindle's own list is too old to
 # check today's HTTPS certificates; with this file kdash checks them instead of skipping the check.
 CA_URL=https://curl.se/ca/cacert.pem
@@ -26,8 +29,7 @@ get "$REPO/kindle/tailscale.sh" "$D/tailscale.sh"
 # KDASH_URL=<image link> points the Kindle at that link (e.g. the Cloudflare Worker) and checks every 15s.
 if [ -n "$KDASH_URL" ]; then
   grep -q '^URL=' "$D/config" && sed -i "s|^URL=.*|URL=$KDASH_URL|" "$D/config" || echo "URL=$KDASH_URL" >> "$D/config"
-  grep -q '^INTERVAL=' "$D/config" && sed -i "s|^INTERVAL=.*|INTERVAL=15|" "$D/config" || echo "INTERVAL=15" >> "$D/config"
-  echo "Showing $KDASH_URL, checking every 15s"
+  echo "Showing $KDASH_URL"
 fi
 # KDASH_KEY=<SHOW_KEY> lets swipes on the screen change the page.
 if [ -n "$KDASH_KEY" ]; then

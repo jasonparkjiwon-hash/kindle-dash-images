@@ -1,6 +1,7 @@
 # kdash settings. Edit, then: sh /mnt/us/kindledash/kdash stop && sh /mnt/us/kindledash/kdash start
 URL=https://kindle-dash.jasonparkjiwon.workers.dev/kindle.png  # the image to show (the Cloudflare Worker)
-INTERVAL=15      # seconds between checks
+INTERVAL=5       # seconds between checks of the page on screen
+PREFETCH_EVERY=60  # seconds between refreshes of the other pages (for instant swipes)
 FULL_EVERY=1     # flashing full refresh on every Nth new image (1 = always, clears ghosting)
 REDRAW_EVERY=1800  # quietly repaint the same image every N seconds (0 = never)
 PUBLIC_DNS="1.1.1.1 8.8.8.8"  # DNS asked before the router's (blank = leave DNS alone)
