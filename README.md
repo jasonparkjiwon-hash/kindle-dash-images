@@ -39,7 +39,7 @@ The four pages, in swipe order:
 
 - **Markets** (`home`): big clock, date, and KOSPI, SK hynix, Nasdaq and S&P 500 with today's line. Quotes come from Yahoo Finance's chart API, cached for a minute. If Yahoo refuses the Worker, it falls back to `data/*.json` from the chart job and says the quotes are delayed.
 - **News** (`news`): live headlines from the RSS feeds in `NEWS_FEEDS` (`worker/wrangler.toml`; BBC World and NPR by default), refreshed every 10 minutes.
-- **Now playing** (`nowplaying`): your Last.fm "now playing" when `LASTFM_USER` (in `wrangler.toml`) and the `LASTFM_KEY` secret are set; otherwise the track you set by hand, otherwise a sample. Covers come from Last.fm or the iTunes Search API, converted to grayscale by wsrv.nl.
+- **Now playing** (`nowplaying`): your Last.fm "now playing" when the `LASTFM_USER` and `LASTFM_API_KEY` repo secrets are set (then re-run Deploy Worker); otherwise the track you set by hand, otherwise a sample. Covers come from Last.fm or the iTunes Search API, converted to grayscale by wsrv.nl.
 - **Agents** (`agents`): the agent desk, blob bots with thought bubbles. Shows sample agents until something posts to `/agents`.
 
 The live candlestick charts are still there by name (`KS11`, `000660_KS`, `IXIC`, `GSPC`) for `/show` and `/page/`, just not on the phone page.
