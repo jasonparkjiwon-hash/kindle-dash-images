@@ -1,13 +1,40 @@
 {
-  "updated": "2026-12-04T20:40:00Z",
-  "about": "Items Claude adds to the Kindle Inbox page. Public repo: no secrets or private details. status is todo, done or fyi.",
+  "updated": "2026-12-04T20:56:00Z",
+  "about": "Items Claude adds to the Kindle Inbox page. Public repo: no secrets or private details. status is todo, done or fyi. When Claude finishes an item it sets status done here (shows in Done, gone after 24 h).",
   "inbox": [
-    {"title": "Test the Kindle cleanup install (PR 14)", "status": "todo", "note": "rerun the installer, then check swipe and restart"},
-    {"title": "Set up Spotify for live Now playing", "status": "todo", "note": "app, two repo secrets, then the login link once"},
-    {"title": "Add the inbox status line to Instinct's message", "status": "todo", "note": "todo, done or fyi on each item"},
-    {"title": "Change SHOW_KEY to a new password", "status": "todo", "note": "repo secret and Kindle config"},
-    {"title": "Set up Tailscale on the Kindle", "status": "todo", "note": "low priority"},
-    {"title": "Installer message fix (PR 12) is on hold", "status": "fyi"},
-    {"title": "News shows 10 stories, Inbox split in halves", "status": "done"}
+    {
+      "title": "Test the Kindle cleanup install (PR 14)",
+      "status": "done",
+      "note": "tested and merged"
+    },
+    {
+      "title": "Set up Spotify for live Now playing",
+      "status": "todo",
+      "note": "app, two repo secrets, then the login link once"
+    },
+    {
+      "title": "Add the inbox status line to Instinct's message",
+      "status": "todo",
+      "note": "todo, done or fyi on each item"
+    },
+    {
+      "title": "Change SHOW_KEY to a new password",
+      "status": "todo",
+      "note": "repo secret and Kindle config"
+    },
+    {
+      "title": "Change the Kindle's SSH password",
+      "status": "todo",
+      "note": "optional"
+    },
+    {
+      "title": "Set up Tailscale on the Kindle",
+      "status": "todo",
+      "note": "low priority"
+    },
+    {
+      "title": "News shows 10 stories, Inbox split in halves",
+      "status": "done"
+    }
   ]
 }
