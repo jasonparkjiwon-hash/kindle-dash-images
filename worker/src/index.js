@@ -7,6 +7,8 @@
 //                              the four main pages (the Kindle's swipe uses this). &tz=Area/City sets the clock.
 //   GET|POST /nowplaying?key=…&title=…&artist=…&album=…   set the track by hand (when Last.fm isn't set up)
 //   POST /agents?key=…  body {"usage":62,"agents":[{"name","status","thought"}]}   update the agent desk
+//   POST /instinct?key=<INSTINCT_KEY>  body {"stocks":[…],"headlines":[…]}   Instinct sets the Markets tiles and
+//                              the News headlines (see instinct.js). GET /instinct.json shows what it sent.
 //   GET /pages                 JSON: pages and what is showing now
 //   GET /                      a small phone-friendly control page
 //
@@ -17,9 +19,10 @@ import fontBin from "./font.bin";
 import hangulBin from "./hangul.bin";
 import { loadFont } from "./canvas.js";
 import { renderHome, renderChart, renderMessage, renderNews, renderNowPlaying, renderAgents, SAMPLE_AGENTS } from "./pages.js";
-import { TICKERS, tickerById, quote, daily } from "./data.js";
+import { TICKERS, tickerById, quote, daily, timeIn } from "./data.js";
 import { headlines, nowPlaying, cover, DEFAULT_FEEDS } from "./feeds.js";
 import { controlPage } from "./control.js";
+import { parseFeed, applyFeed, freshHeadlines, instinctForm } from "./instinct.js";
 
 const font = loadFont(fontBin, hangulBin);
 // The four main pages, in swipe order. Charts and repo images still work by name, just not in the picker.
@@ -74,6 +77,8 @@ export class Dash extends DurableObject {
       if (path === "/show") return await this.show(url, request);
       if (path === "/nowplaying") return await this.setTrack(url, request);
       if (path === "/agents") return await this.setAgents(url, request);
+      if (path === "/instinct") return await this.setInstinct(url, request);
+      if (path === "/instinct.json") return json(this.state.instinct || {});
       if (path === "/pages") return json({ showing: this.state.page, tz: this.state.tz, pages: PAGES, battery: this.bat || null, ip: this.kindleIp || null, lastSeen: this.lastSeen || null });
       if (path === "/") return new Response(controlPage(), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
       return text("not found", 404);
@@ -83,11 +88,34 @@ export class Dash extends DurableObject {
     }
   }
 
-  authError(url, request) {
-    const key = url.searchParams.get("key") || (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-    if (!this.env.SHOW_KEY) return text("SHOW_KEY isn't set on the Worker yet", 503);
-    if (!safeEqual(key, this.env.SHOW_KEY)) return text("wrong key", 403);
+  authError(url, request, extraKey, formKey) {
+    const key = formKey || url.searchParams.get("key") || (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+    if (!this.env.SHOW_KEY && !extraKey) return text("SHOW_KEY isn't set on the Worker yet", 503);
+    if (!(extraKey && safeEqual(key, extraKey)) && !(this.env.SHOW_KEY && safeEqual(key, this.env.SHOW_KEY))) return text("wrong key", 403);
     return null;
+  }
+
+  // Instinct's feed. Its own key (INSTINCT_KEY) can only do this; SHOW_KEY works too.
+  async setInstinct(url, request) {
+    const html = (msg, status = 200) => new Response(instinctForm(msg), { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+    let raw = null, formKey = null, isForm = false;
+    if (request.method === "POST") {
+      // JSON body (any content type, so a bare `curl -d '{…}'` works), or the form below (urlencoded or multipart)
+      if (/multipart\/form-data/.test(request.headers.get("content-type") || "")) { const f = await request.formData(); raw = f.get("data"); formKey = f.get("key"); isForm = true; }
+      else {
+        raw = await request.text();
+        if (!/^\s*[{[]/.test(raw)) { const f = new URLSearchParams(raw); raw = f.get("data"); formKey = f.get("key"); isForm = true; }
+      }
+    } else raw = url.searchParams.get("data");
+    if (raw == null || raw === "") return request.method === "GET" ? html() : text("send JSON in the body", 400);
+    const denied = this.authError(url, request, this.env.INSTINCT_KEY, formKey);
+    if (denied) return isForm ? html("Wrong key.", 403) : denied;
+    let upd;
+    try { upd = parseFeed(JSON.parse(raw)); } catch (e) { return isForm ? html(`Not saved: ${e.message}`, 400) : text(`not saved: ${e.message}`, 400); }
+    this.state.instinct = applyFeed(this.state.instinct, upd);
+    await this.ctx.storage.put("state", this.state);
+    const i = this.state.instinct, summary = { ok: true, stocks: i.stocks?.map((s) => s.name) || null, headlines: i.headlines?.length || 0 };
+    return isForm ? html(`Saved: ${summary.stocks ? summary.stocks.join(", ") : "built-in stocks"}; ${summary.headlines} headlines.`) : json(summary);
   }
 
   async show(url, request) {
@@ -152,15 +180,20 @@ export class Dash extends DurableObject {
     const bat = this.bat && Date.now() - this.bat.t < 30 * 60000 ? { ...this.bat, ip: this.kindleIp } : null;
     const batKey = bat ? [bat.level, bat.charging, bat.ip] : null;
     let key, draw;
+    const inst = this.state.instinct || {};
     if (page === "home") {
-      const quotes = await Promise.all(TICKERS.map((t) => quote(this.env, t)));
-      key = JSON.stringify([page, tz, minute, batKey, quotes.map((q) => [q.price, q.prev, q.open, q.asof, q.spark.length, q.spark.at(-1)])]);
-      draw = () => renderHome(font, { quotes, tz, now, bat });
+      const picks = inst.stocks?.length ? inst.stocks : null;
+      const quotes = picks ? await Promise.all(picks.map((s) => instinctQuote(this.env, s, inst.stocksAt, tz))) : await Promise.all(TICKERS.map((t) => quote(this.env, t)));
+      const footer = picks ? `Stocks picked by Instinct${quotes.some((q) => q.live) ? " · live quotes from Yahoo Finance" : ""}` : null;
+      key = JSON.stringify([page, tz, minute, batKey, footer, quotes.map((q) => [q.name, q.price, q.prev, q.open, q.asof, q.spark.length, q.spark.at(-1)])]);
+      draw = () => renderHome(font, { quotes, tz, now, bat, footer });
     } else if (page === "news") {
-      const items = await headlines(this.env);
-      const feeds = (this.env.NEWS_FEEDS || DEFAULT_FEEDS).split(",").map((f) => f.split("|")[0]).join(", ");
-      key = JSON.stringify([page, tz, minute, batKey, items.map((i) => i.title)]);
-      draw = () => renderNews(font, { items, tz, now, feeds, bat });
+      const radar = freshHeadlines(inst);
+      const items = radar || await headlines(this.env);
+      const footer = radar ? `Instinct news radar · updated ${timeIn(inst.headlinesAt / 1000, tz)}`
+        : `${(this.env.NEWS_FEEDS || DEFAULT_FEEDS).split(",").map((f) => f.split("|")[0]).join(", ")} · refreshes every 10 min`;
+      key = JSON.stringify([page, tz, minute, batKey, footer, items.map((i) => [i.source, i.title])]);
+      draw = () => renderNews(font, { items, tz, now, footer, bat });
     } else if (page === "nowplaying") {
       const track = await nowPlaying(this.env, this.state.track);
       const art = await cover(track);
@@ -199,6 +232,21 @@ export class Dash extends DurableObject {
     this.raw.set(path, r);
     return r;
   }
+}
+
+// One Markets tile for a stock Instinct picked: its own numbers when it sent a price, else live from Yahoo.
+async function instinctQuote(env, s, at, tz) {
+  if (s.price != null) {
+    return { name: s.name, symbol: s.symbol, dp: s.dp, price: s.price, prev: s.prev, open: false, spark: s.spark.length > 1 ? s.spark : [],
+      sparkLabel: s.note || "", asof: `Instinct ${timeIn((at || Date.now()) / 1000, tz)}`, live: false, fromInstinct: true };
+  }
+  const known = TICKERS.find((t) => t.yahoo === s.symbol || t.id === s.symbol);
+  const t = { id: known?.id || "", yahoo: s.symbol, name: s.name, symbol: s.symbol, dp: known?.dp ?? 2 };
+  try {
+    const q = await quote(env, t);
+    if (!known && q.price >= 10000) q.dp = 0;
+    return q;
+  } catch (e) { return { ...t, price: null, spark: [], err: e.message }; }
 }
 
 function hash(s) { // FNV-1a, 2 rounds -> 16 hex chars

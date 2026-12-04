@@ -43,3 +43,20 @@ const ko = { title: "너의 밤이 되어줄게 (Feat. 용준형 of BEAST)", art
 await out("nowplaying-ko", () => renderNowPlaying(font, { track: ko, art: null, tz, now, bat }));
 await out("nowplaying-noart", () => renderNowPlaying(font, { track: SAMPLE_TRACK, art: null, tz, now }));
 await out("agents", () => renderAgents(font, { data: { ...SAMPLE_AGENTS, sample: true }, tz, now, bat: { level: 12, charging: true } }));
+
+// Instinct's feed: two stocks with its own numbers next to two live ones, and radar headlines (Korean too).
+const iq = [
+  { name: "KOSPI", symbol: "^KS11", dp: 2, price: 2712.4, prev: 2690.1, open: true, spark: quotes[0].spark, sparkLabel: "today", asof: "live 14:05 KST", live: true },
+  { name: "Samsung", symbol: "005930.KS", dp: 0, price: 71200, prev: 72065, open: false, spark: [], sparkLabel: "after earnings", asof: "Instinct 14:02", live: false, fromInstinct: true },
+  { name: "Nvidia", symbol: "NVDA", dp: 2, price: 181.3, prev: 178.9, open: false, spark: [], sparkLabel: "", asof: "Instinct 14:02", live: false, fromInstinct: true },
+  { name: "Gold", symbol: "GC=F", price: null, spark: [] },
+];
+await out("home-instinct", () => renderHome(font, { quotes: iq, tz, now, bat, footer: "Stocks picked by Instinct · live quotes from Yahoo Finance" }));
+const radar = [
+  ["Reuters", "Nvidia’s Huang to testify again as Senate widens chip export probe"],
+  ["Yonhap", "한국은행, 기준금리 동결… 내년 상반기 인하 가능성 시사"],
+  ["FT", "Samsung wins HBM4 qualification for Nvidia’s next accelerator"],
+  ["Foreign Affairs", "The new geopolitics of undersea cables"],
+  ["Quanta", "A decades-old conjecture about prime gaps falls"],
+].map(([source, title], i) => ({ source, title, at: Date.now() - (i + 1) * 900e3 }));
+await out("news-instinct", () => renderNews(font, { items: radar, tz, now, footer: "Instinct news radar · updated 14:02", bat }));
