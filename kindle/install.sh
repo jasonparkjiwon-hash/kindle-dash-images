@@ -14,6 +14,7 @@ if [ -f "$D/config" ] && grep -q '^PAGES=' "$D/config"; then mv -f "$D/config" "
 [ -f "$D/config" ] || get "$REPO/kindle/config" "$D/config"
 get "$REPO/kindle/kindledash.conf" "$D/kindledash.conf"
 get "$REPO/kindle/swipe.lua" "$D/swipe.lua"
+get "$REPO/kindle/tailscale.sh" "$D/tailscale.sh"
 # KDASH_URL=<image link> points the Kindle at that link (e.g. the Cloudflare Worker) and checks every 15s.
 if [ -n "$KDASH_URL" ]; then
   grep -q '^URL=' "$D/config" && sed -i "s|^URL=.*|URL=$KDASH_URL|" "$D/config" || echo "URL=$KDASH_URL" >> "$D/config"

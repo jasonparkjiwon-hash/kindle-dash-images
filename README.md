@@ -58,6 +58,8 @@ To go back to `current.png` from the repo, clear `URL=` in `/mnt/us/kindledash/c
 
 **Swipe on the Kindle:** with `SHOW_KEY=` set in `/mnt/us/kindledash/config` (or `KDASH_KEY=` on the install line), swipe left for the next page and right for the previous one; hold a finger still for 3 seconds to stop the dashboard and get the Kindle back. `kindle/swipe.lua` runs on KOReader's LuaJIT, finds the touchscreen in `/proc/bus/input/devices`, and grabs it so the Kindle's own screens don't react while the dashboard runs. Its log lines (`kdash status`) show each swipe; if swipes go the wrong way or are missed, set `SWIPE_FLIP=1`, `SWIPE_SWAP_XY=1` or a smaller `SWIPE_MIN=` in the config.
 
+**Tailscale (SSH from anywhere):** `kindle/tailscale.sh` puts the Kindle on your tailnet at a fixed `100.x` address. It runs Tailscale's static `arm` build in userspace mode, and connections to that address reach the Kindle's own SSH server (log in as root with your usual password). Setup, once, over SSH: make an auth key at https://login.tailscale.com/admin/settings/keys, then run `sh /mnt/us/kindledash/tailscale.sh setup tskey-auth-…` on the Kindle. The key is used once and deleted. The dashboard starts Tailscale on every boot after that. In the admin console, turn off key expiry for the `kindle` machine. `tailscale.sh status|ip|stop|remove` manage it.
+
 **Free-plan use:** a check every 15 s is about 5,800 requests a day, well under the 100,000 a day the free plan allows.
 
 ## What the Kindle shows: `current.png`

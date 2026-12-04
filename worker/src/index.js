@@ -148,8 +148,8 @@ export class Dash extends DurableObject {
     const tz = this.state.tz, now = new Date();
     const minute = Math.floor(now.getTime() / 60000);
     // Battery older than 30 minutes is probably from before a restart; leave it off rather than show a stale number.
-    const bat = this.bat && Date.now() - this.bat.t < 30 * 60000 ? this.bat : null;
-    const batKey = bat ? [bat.level, bat.charging] : null;
+    const bat = this.bat && Date.now() - this.bat.t < 30 * 60000 ? { ...this.bat, ip: this.kindleIp } : null;
+    const batKey = bat ? [bat.level, bat.charging, bat.ip] : null;
     let key, draw;
     if (page === "home") {
       const quotes = await Promise.all(TICKERS.map((t) => quote(this.env, t)));

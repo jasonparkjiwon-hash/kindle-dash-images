@@ -22,7 +22,8 @@ export function battery(c, bat) {
   const lvl = Math.max(0, Math.min(100, Math.round(bat.level))), x = W - M - 46, y = H - 54;
   c.box(x, y, 40, 22, 3); c.rect(x + 40, y + 6, 5, 10);
   c.rect(x + 5, y + 5, Math.max(1, Math.round(30 * lvl / 100)), 12, lvl <= 15 ? 0 : 85);
-  c.text(`${bat.charging ? "+" : ""}${lvl}%`, x - 10, H - 34, "r22", lvl <= 15 ? 0 : GRAY, "right");
+  const w = c.text(`${bat.charging ? "+" : ""}${lvl}%`, x - 10, H - 34, "r22", lvl <= 15 ? 0 : GRAY, "right");
+  if (bat.ip) c.text(bat.ip, x - 10 - w - 18, H - 34, "r22", GRAY, "right"); // where to SSH in
 }
 
 // ---------- home: clock + four live quote tiles ----------
@@ -248,7 +249,7 @@ export function renderNowPlaying(font, { track, art, tz, now, bat }) {
       c.rect(M, y + 18, W - 2 * M, 2, LIGHT);
     }
   }
-  c.text(track.source === "sample" ? "Sample track. Connect Last.fm or set it from your phone." : `From ${track.source}`, M, H - 34, "r22", GRAY);
+  c.text(track.source === "sample" ? "Sample track. Connect ListenBrainz or set it from your phone." : `From ${track.source}`, M, H - 34, "r22", GRAY);
   battery(c, bat);
   return c;
 }

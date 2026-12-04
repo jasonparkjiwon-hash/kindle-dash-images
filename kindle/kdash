@@ -140,6 +140,7 @@ run() {
   wifi_ssh
   draw f   # show the last image right away, even before Wi-Fi is up
   start_swipe
+  [ -f "$D/tailscale/enabled" ] && sh "$D/tailscale.sh" start >/dev/null 2>&1 &  # Tailscale, if set up
   n=0
   while ! stopped; do
     if fetch; then
