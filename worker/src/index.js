@@ -222,7 +222,8 @@ export class Dash extends DurableObject {
       draw = () => renderHome(font, { quotes, tz, now, bat, footer, range });
     } else if (page === "news") {
       const radar = freshHeadlines(inst);
-      const items = radar || await headlines(this.env);
+      // Newest first (Jason's choice); undated items keep their order after the dated ones.
+      const items = [...(radar || await headlines(this.env))].map((it, i) => [it, i]).sort(([a, i], [b, j]) => (b.at || 0) - (a.at || 0) || i - j).map(([it]) => it);
       const footer = radar ? `Instinct news radar · updated ${timeIn(inst.headlinesAt / 1000, tz)}`
         : `${(this.env.NEWS_FEEDS || DEFAULT_FEEDS).split(",").map((f) => f.split("|")[0]).join(", ")} · refreshes every 10 min`;
       key = JSON.stringify([page, tz, minute, batKey, footer, items.map((i) => [i.topic, i.source, i.title])]);
