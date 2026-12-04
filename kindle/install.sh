@@ -9,6 +9,8 @@ get() { curl -fsSL "$1" -o "$2" 2>/dev/null || curl -fsSLk "$1" -o "$2" 2>/dev/n
 command -v curl >/dev/null 2>&1 || echo "Note: curl not found, using wget"
 mkdir -p "$D/cache"
 get "$REPO/kindle/kdash" "$D/kdash"
+# Keep an existing config, but replace the old rotating-pages one (it had PAGES=).
+if [ -f "$D/config" ] && grep -q '^PAGES=' "$D/config"; then mv -f "$D/config" "$D/config.old"; echo "Old rotation config saved as $D/config.old"; fi
 [ -f "$D/config" ] || get "$REPO/kindle/config" "$D/config"
 get "$REPO/kindle/kindledash.conf" "$D/kindledash.conf"
 mntroot rw
@@ -16,7 +18,8 @@ cp -f "$D/kindledash.conf" /etc/upstart/kindledash.conf
 mntroot ro
 sh "$D/kdash" stop >/dev/null 2>&1 || true
 sh "$D/kdash" start
-echo "Installed. Pages rotate every $(sed -n 's/^INTERVAL=\([0-9]*\).*/\1/p' "$D/config")s."
+echo "Installed. The Kindle now shows current.png from the repo and redraws when it changes."
 echo "Stop:    sh $D/kdash stop"
 echo "Status:  sh $D/kdash status"
+echo "Redraw:  sh $D/kdash redraw"
 echo "Remove:  sh $D/kdash uninstall"

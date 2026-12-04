@@ -1,19 +1,28 @@
 #!/bin/sh
-# kdash: show dashboard images on a jailbroken Kindle with no computer.
-# Usage: sh /mnt/us/kindledash/kdash {run|start|stop|status|disable|enable|uninstall}
+# kdash: keep one image from GitHub on a jailbroken Kindle's screen, with no computer.
+# It checks one link (current.png in the repo by default) every INTERVAL seconds
+# and redraws only when the image changed.
+# Usage: sh /mnt/us/kindledash/kdash {run|start|stop|status|redraw|disable|enable|uninstall}
 D=/mnt/us/kindledash
+C=$D/cache
 PIDF=/var/tmp/kdash.pid
 LOG=/var/tmp/kdash.log
 [ -f "$D/config" ] && . "$D/config"
-BASE_URL=${BASE_URL:-https://raw.githubusercontent.com/jasonparkjiwon-hash/kindle-dash-images/main}
-PAGES=${PAGES:-"charts/KS11.png charts/000660_KS.png charts/IXIC.png charts/GSPC.png"}
-INTERVAL=${INTERVAL:-60}
-FULL_EVERY=${FULL_EVERY:-10}
+REPO=${REPO:-jasonparkjiwon-hash/kindle-dash-images}
+BRANCH=${BRANCH:-main}
+FILE=${FILE:-current.png}
+URL=${URL:-}          # set to use any other image link instead of the repo file
+TOKEN=${TOKEN:-}      # optional GitHub token: allows checking every 15s instead of 90s
+if [ -z "$INTERVAL" ]; then [ -n "$TOKEN" ] && INTERVAL=15 || INTERVAL=90; fi
+FULL_EVERY=${FULL_EVERY:-1}
+REDRAW_EVERY=${REDRAW_EVERY:-1800}
 WIFI_SSH=${WIFI_SSH:-1}
 STOP_GUI=${STOP_GUI:-0}
+IMG=$C/current.png
 
 log() { echo "$(date '+%m-%d %H:%M:%S') $*" >> "$LOG"; }
 running() { [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; }
+stopped() { [ -f "$D/disabled" ] || [ -f /var/tmp/kdash.stop ]; }
 
 wifi_ssh() {
   # Same steps Jobman uses for its Wi-Fi SSH, so remote access comes back after a reboot.
@@ -28,39 +37,68 @@ wifi_ssh() {
   log "Wi-Fi SSH started on port $PORT"
 }
 
-fetch() {  # $1 = page path; prints the local file to show
-  c="$D/cache/$(echo "$1" | tr '/' '_')"
-  if curl -fsSL --max-time 30 -o "$c.new" "$BASE_URL/$1?t=$(date +%s)" 2>/dev/null || \
-     curl -fsSLk --max-time 30 -o "$c.new" "$BASE_URL/$1?t=$(date +%s)" 2>/dev/null; then
-    mv -f "$c.new" "$c"
+cget() {  # curl that prints the HTTP status; retries without cert checks if the Kindle's CA bundle is too old
+  code=$(curl -sL --max-time 30 -w '%{http_code}' "$@" 2>/dev/null); rc=$?
+  case $rc in 35|51|58|60|77) code=$(curl -sLk --max-time 30 -w '%{http_code}' "$@" 2>/dev/null) ;; esac
+  echo "$code"
+}
+
+fetch() {  # returns 0 with a downloaded image in $C/new, 1 if unchanged or failed
+  rm -f "$C/new" "$C/hdr"
+  if [ -n "$URL" ]; then
+    case $URL in *\?*) q='&' ;; *) q='?' ;; esac
+    code=$(cget -o "$C/new" "$URL${q}t=$(date +%s)")
   else
-    rm -f "$c.new"; log "fetch failed: $1 (using cached copy)"
-    lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null
+    # GitHub's API answers with the latest commit right away; raw.githubusercontent.com can lag ~5 min.
+    set -- -H "Accept: application/vnd.github.raw"
+    [ -n "$TOKEN" ] && set -- "$@" -H "Authorization: Bearer $TOKEN"
+    [ -s "$C/etag" ] && [ -s "$IMG" ] && set -- "$@" -H "If-None-Match: $(cat "$C/etag")"
+    code=$(cget -o "$C/new" -D "$C/hdr" "$@" "https://api.github.com/repos/$REPO/contents/$FILE?ref=$BRANCH")
+    case $code in
+      200) tr -d '\r' < "$C/hdr" | sed -n 's/^[Ee][Tt][Aa][Gg]: *//p' | tail -n 1 > "$C/etag" ;;
+      304) return 1 ;;
+      403|429)
+        [ -z "$LIMIT_LOGGED" ] && log "GitHub API limit reached, using the raw link (can lag ~5 min)"; LIMIT_LOGGED=1
+        rm -f "$C/new"
+        code=$(cget -o "$C/new" "https://raw.githubusercontent.com/$REPO/$BRANCH/$FILE?t=$(date +%s)") ;;
+    esac
   fi
-  [ -s "$c" ] && echo "$c"
+  [ "$code" = 200 ] && [ -s "$C/new" ] && { LIMIT_LOGGED=; return 0; }
+  rm -f "$C/new"; log "fetch failed (HTTP ${code:-none}), keeping the last image"
+  lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null
+  return 1
+}
+
+draw() {  # $1 = f for a full (flashing) refresh
+  [ -s "$IMG" ] || return 0
+  if [ "$1" = f ]; then eips -f -g "$IMG" >/dev/null 2>&1; else eips -g "$IMG" >/dev/null 2>&1; fi
+  last_draw=$(date +%s)
 }
 
 run() {
   [ -f "$D/disabled" ] && { log "disabled, not starting"; exit 0; }
   running && { echo "already running"; exit 0; }
-  echo $$ > "$PIDF"; mkdir -p "$D/cache"
-  log "start: $PAGES every ${INTERVAL}s"
+  echo $$ > "$PIDF"; mkdir -p "$C"
+  log "start: checking ${URL:-$REPO/$FILE@$BRANCH} every ${INTERVAL}s"
   [ "$1" = now ] || sleep "${BOOT_DELAY:-0}"
   lipc-set-prop com.lab126.powerd preventScreenSaver 1 2>/dev/null
   [ "$STOP_GUI" = 1 ] && stop lab126_gui 2>/dev/null
   wifi_ssh
+  draw f   # show the last image right away, even before Wi-Fi is up
   n=0
-  while [ ! -f "$D/disabled" ] && [ ! -f /var/tmp/kdash.stop ]; do
-    for p in $PAGES; do
-      [ -f "$D/disabled" ] || [ -f /var/tmp/kdash.stop ] && break
-      f=$(fetch "$p")
-      if [ -n "$f" ]; then
-        if [ $((n % FULL_EVERY)) -eq 0 ]; then eips -f -g "$f" >/dev/null 2>&1; else eips -g "$f" >/dev/null 2>&1; fi
-        n=$((n+1))
+  while ! stopped; do
+    if fetch; then
+      new=$(md5sum "$C/new" | cut -d' ' -f1)
+      if [ "$new" != "$(cat "$C/shown" 2>/dev/null)" ]; then
+        mv -f "$C/new" "$IMG"; echo "$new" > "$C/shown"
+        n=$((n+1)); if [ $((n % FULL_EVERY)) -eq 0 ]; then draw f; else draw; fi
+        log "new image shown"
       fi
-      wifi_ssh
-      sleep "$INTERVAL"
-    done
+    fi
+    # Quietly repaint now and then in case the Kindle's own screens drew over it.
+    [ "$REDRAW_EVERY" -gt 0 ] && [ $(( $(date +%s) - ${last_draw:-0} )) -ge "$REDRAW_EVERY" ] && draw
+    wifi_ssh
+    i=0; while [ $i -lt "$INTERVAL" ] && ! stopped; do sleep 5; i=$((i+5)); done
   done
   cleanup
 }
@@ -76,9 +114,10 @@ case "$1" in
   run) run "$2" ;;
   start) rm -f /var/tmp/kdash.stop; running && echo "already running" || { nohup sh "$D/kdash" run now >/dev/null 2>&1 & echo "started"; } ;;
   stop) touch /var/tmp/kdash.stop; running && kill "$(cat "$PIDF")" 2>/dev/null; cleanup; echo "stopped" ;;
-  status) running && echo "running (pid $(cat "$PIDF"))" || echo "not running"; [ -f "$D/disabled" ] && echo "disabled at boot"; tail -n 5 "$LOG" 2>/dev/null ;;
+  status) running && echo "running (pid $(cat "$PIDF")), checking every ${INTERVAL}s" || echo "not running"; [ -f "$D/disabled" ] && echo "disabled at boot"; tail -n 5 "$LOG" 2>/dev/null ;;
+  redraw) draw f; echo "redrawn" ;;
   disable) touch "$D/disabled"; sh "$D/kdash" stop; echo "won't start on boot (enable to undo)" ;;
   enable) rm -f "$D/disabled"; echo "will start on boot"; sh "$D/kdash" start ;;
   uninstall) sh "$D/kdash" stop; mntroot rw && rm -f /etc/upstart/kindledash.conf; mntroot ro; echo "removed boot job; delete $D to remove the rest" ;;
-  *) echo "usage: sh $D/kdash {start|stop|status|disable|enable|uninstall}" ;;
+  *) echo "usage: sh $D/kdash {start|stop|status|redraw|disable|enable|uninstall}" ;;
 esac

@@ -1,0 +1,55 @@
+name: Show on Kindle
+
+# Run from the Actions tab (also works in the GitHub phone app) or:
+#   gh workflow run show.yml -R jasonparkjiwon-hash/kindle-dash-images -f page=samples/news.png
+on:
+  workflow_dispatch:
+    inputs:
+      page:
+        description: "What to show"
+        type: choice
+        default: charts/KS11.png
+        options:
+          - charts/KS11.png
+          - charts/000660_KS.png
+          - charts/IXIC.png
+          - charts/GSPC.png
+          - samples/dashboard.png
+          - samples/news.png
+          - samples/nowplaying.png
+          - samples/agents.png
+      other:
+        description: "Or another repo path or an https image link (overrides the list)"
+        type: string
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-charts   # same group as the chart job, so they never push at once
+  cancel-in-progress: false
+
+jobs:
+  show:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: pip install pillow
+      - name: Set current.png
+        env:
+          SRC: ${{ inputs.other || inputs.page }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3; do
+            git fetch -q origin main && git reset -q --hard origin/main
+            python3 scripts/set_current.py "$SRC"
+            git add current.png
+            if git diff --cached --quiet; then echo "Already showing that"; exit 0; fi
+            git commit -qm "Show $SRC on the Kindle"
+            git push -q origin HEAD:main && exit 0
+            sleep 5
+          done
+          exit 1
