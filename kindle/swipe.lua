@@ -78,7 +78,8 @@ local function finish(t)
     local px, py = toScreen(x0, y0)
     taps = taps + 1
     if taps <= 3 or DEBUG then log(string.format("swipe: tap at %d,%d (panel %d,%d)", px, py, x0, y0)) end
-    os.execute(string.format("sh %s/kdash tap %d %d >/dev/null 2>&1", D, px, py))
+    -- In the background, so a slow network doesn't hold up the next touch.
+    os.execute(string.format("sh %s/kdash tap %d %d >/dev/null 2>&1 &", D, px, py))
   elseif math.abs(dx) < 60 and math.abs(dy) < 60 and t - t0 >= 3 then
     log("swipe: long press, stopping the dashboard")
     os.execute("sh " .. D .. "/kdash stop >/dev/null 2>&1 &")

@@ -9,11 +9,17 @@ get() { curl -fsSL -m 30 "$1" -o "$2" 2>/dev/null || curl -fsSLk -m 30 "$1" -o "
 command -v curl >/dev/null 2>&1 || echo "Note: curl not found, using wget"
 mkdir -p "$D/cache"
 get "$REPO/kindle/kdash" "$D/kdash"
-# Keep an existing config, but replace the old rotating-pages one (it had PAGES=).
-if [ -f "$D/config" ] && grep -q '^PAGES=' "$D/config"; then mv -f "$D/config" "$D/config.old"; echo "Old rotation config saved as $D/config.old"; fi
+# Keep an existing config.
 [ -f "$D/config" ] || get "$REPO/kindle/config" "$D/config"
-# The old default STOP_GUI=0 left the home screen taking every touch, so swipes never arrived. Move it to auto.
-grep -q "^STOP_GUI=0 *# 1 = stop the Kindle home screen" "$D/config" && sed -i "s|^STOP_GUI=0 .*|STOP_GUI=auto    # auto = stop the Kindle home screen while swipe is on; 1 = always; 0 = never|" "$D/config"
+# Current CA certificates (Mozilla's list, as curl publishes it). The Kindle's own list is too old to
+# check today's HTTPS certificates; with this file kdash checks them instead of skipping the check.
+CA_URL=https://curl.se/ca/cacert.pem
+if curl -fsSL -m 60 "$CA_URL" -o "$D/cacert.new" 2>/dev/null || curl -fsSLk -m 60 "$CA_URL" -o "$D/cacert.new" 2>/dev/null \
+   || wget -q -T 60 --no-check-certificate -O "$D/cacert.new" "$CA_URL"; then
+  grep -q 'BEGIN CERTIFICATE' "$D/cacert.new" && mv -f "$D/cacert.new" "$D/cacert.pem"
+fi
+rm -f "$D/cacert.new"
+[ -s "$D/cacert.pem" ] || echo "Note: couldn't download $CA_URL; the dashboard will skip certificate checks."
 get "$REPO/kindle/kindledash.conf" "$D/kindledash.conf"
 get "$REPO/kindle/swipe.lua" "$D/swipe.lua"
 get "$REPO/kindle/tailscale.sh" "$D/tailscale.sh"
@@ -33,7 +39,10 @@ cp -f "$D/kindledash.conf" /etc/upstart/kindledash.conf
 mntroot ro
 sh "$D/kdash" stop >/dev/null 2>&1 || true
 sh "$D/kdash" start
-[ -n "$KDASH_URL" ] && echo "Installed. The Kindle now shows $KDASH_URL and redraws when it changes." || echo "Installed. The Kindle now shows current.png from the repo and redraws when it changes."
+# Report what the config (kept from before, or just updated) points at; blank means the Worker default.
+U=$(sed -n 's/^URL=\([^ #]*\).*/\1/p' "$D/config" | tail -n 1)
+echo "Installed. The Kindle now shows ${U:-the Cloudflare Worker} and redraws when it changes."
+grep -q '^SHOW_KEY=[^ #]' "$D/config" && echo "Swipe and taps are on (SHOW_KEY is set)." || echo "Swipe, taps and the Worker's images need SHOW_KEY= in $D/config (or rerun with KDASH_KEY=)."
 echo "Stop:    sh $D/kdash stop"
 echo "Status:  sh $D/kdash status"
 echo "Redraw:  sh $D/kdash redraw"
