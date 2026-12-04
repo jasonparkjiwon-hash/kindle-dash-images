@@ -1,0 +1,84 @@
+#!/bin/sh
+# kdash: show dashboard images on a jailbroken Kindle with no computer.
+# Usage: sh /mnt/us/kindledash/kdash {run|start|stop|status|disable|enable|uninstall}
+D=/mnt/us/kindledash
+PIDF=/var/tmp/kdash.pid
+LOG=/var/tmp/kdash.log
+[ -f "$D/config" ] && . "$D/config"
+BASE_URL=${BASE_URL:-https://raw.githubusercontent.com/jasonparkjiwon-hash/kindle-dash-images/main}
+PAGES=${PAGES:-"charts/KS11.png charts/000660_KS.png charts/IXIC.png charts/GSPC.png"}
+INTERVAL=${INTERVAL:-60}
+FULL_EVERY=${FULL_EVERY:-10}
+WIFI_SSH=${WIFI_SSH:-1}
+STOP_GUI=${STOP_GUI:-0}
+
+log() { echo "$(date '+%m-%d %H:%M:%S') $*" >> "$LOG"; }
+running() { [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; }
+
+wifi_ssh() {
+  # Same steps Jobman uses for its Wi-Fi SSH, so remote access comes back after a reboot.
+  [ "$WIFI_SSH" = 1 ] || return 0
+  [ -x /mnt/us/jobman/bin/dropbearmulti ] || { [ -z "$NOSSH_LOGGED" ] && log "jobman dropbear not found, skipping Wi-Fi SSH"; NOSSH_LOGGED=1; return 0; }
+  ps w 2>/dev/null | grep -v grep | grep -q "dropbearmulti dropbear" && return 0
+  CFG=/mnt/us/jobman/ssh/etc/config.toml
+  PORT=$(sed -n 's/^PORT *= *\([0-9]*\).*/\1/p' "$CFG" 2>/dev/null); PORT=${PORT:-22}
+  PASS=$(sed -n 's/^PASSWORD *= *"\(.*\)".*/\1/p' "$CFG" 2>/dev/null); PASS=${PASS:-kindle}
+  iptables -C INPUT -i wlan0 -p tcp --dport "$PORT" -j ACCEPT 2>/dev/null || iptables -A INPUT -i wlan0 -p tcp --dport "$PORT" -j ACCEPT
+  nohup /mnt/us/jobman/bin/dropbearmulti dropbear -R -H"/mnt/us" -p"$PORT" -Y"$PASS" >/dev/null 2>&1 &
+  log "Wi-Fi SSH started on port $PORT"
+}
+
+fetch() {  # $1 = page path; prints the local file to show
+  c="$D/cache/$(echo "$1" | tr '/' '_')"
+  if curl -fsSL --max-time 30 -o "$c.new" "$BASE_URL/$1?t=$(date +%s)" 2>/dev/null || \
+     curl -fsSLk --max-time 30 -o "$c.new" "$BASE_URL/$1?t=$(date +%s)" 2>/dev/null; then
+    mv -f "$c.new" "$c"
+  else
+    rm -f "$c.new"; log "fetch failed: $1 (using cached copy)"
+    lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null
+  fi
+  [ -s "$c" ] && echo "$c"
+}
+
+run() {
+  [ -f "$D/disabled" ] && { log "disabled, not starting"; exit 0; }
+  running && { echo "already running"; exit 0; }
+  echo $$ > "$PIDF"; mkdir -p "$D/cache"
+  log "start: $PAGES every ${INTERVAL}s"
+  [ "$1" = now ] || sleep "${BOOT_DELAY:-0}"
+  lipc-set-prop com.lab126.powerd preventScreenSaver 1 2>/dev/null
+  [ "$STOP_GUI" = 1 ] && stop lab126_gui 2>/dev/null
+  wifi_ssh
+  n=0
+  while [ ! -f "$D/disabled" ] && [ ! -f /var/tmp/kdash.stop ]; do
+    for p in $PAGES; do
+      [ -f "$D/disabled" ] || [ -f /var/tmp/kdash.stop ] && break
+      f=$(fetch "$p")
+      if [ -n "$f" ]; then
+        if [ $((n % FULL_EVERY)) -eq 0 ]; then eips -f -g "$f" >/dev/null 2>&1; else eips -g "$f" >/dev/null 2>&1; fi
+        n=$((n+1))
+      fi
+      wifi_ssh
+      sleep "$INTERVAL"
+    done
+  done
+  cleanup
+}
+
+cleanup() {
+  rm -f "$PIDF" /var/tmp/kdash.stop
+  lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null
+  [ "$STOP_GUI" = 1 ] && start lab126_gui 2>/dev/null
+  log "stopped"
+}
+
+case "$1" in
+  run) run "$2" ;;
+  start) rm -f /var/tmp/kdash.stop; running && echo "already running" || { nohup sh "$D/kdash" run now >/dev/null 2>&1 & echo "started"; } ;;
+  stop) touch /var/tmp/kdash.stop; running && kill "$(cat "$PIDF")" 2>/dev/null; cleanup; echo "stopped" ;;
+  status) running && echo "running (pid $(cat "$PIDF"))" || echo "not running"; [ -f "$D/disabled" ] && echo "disabled at boot"; tail -n 5 "$LOG" 2>/dev/null ;;
+  disable) touch "$D/disabled"; sh "$D/kdash" stop; echo "won't start on boot (enable to undo)" ;;
+  enable) rm -f "$D/disabled"; echo "will start on boot"; sh "$D/kdash" start ;;
+  uninstall) sh "$D/kdash" stop; mntroot rw && rm -f /etc/upstart/kindledash.conf; mntroot ro; echo "removed boot job; delete $D to remove the rest" ;;
+  *) echo "usage: sh $D/kdash {start|stop|status|disable|enable|uninstall}" ;;
+esac
