@@ -89,5 +89,10 @@ const radar = [
   ["Yonhap", "SK하이닉스, 4분기 HBM 출하량 사상 최대 전망"],
   ["War on the Rocks", "What the Red Sea campaign taught navies about cheap drones and expensive missiles"],
   ["Science", "A new malaria vaccine cuts infections by three quarters in a large trial in Burkina Faso"],
-].map(([source, title], i) => ({ source, title, topic: ["AI", "Korea", "Markets", "Geopolitics", "Science", "Markets", "AI", "Korea", "Geopolitics", "Science"][i], at: Date.now() - (i + 1) * 900e3 }));
+  ["Reuters", "Oil slips as OPEC+ weighs a longer output pause"],
+  ["Yonhap", "코스피, 외국인 순매수에 2% 상승 마감"],
+  ["NYT", "Inside the race to build the first gigawatt data center in Texas"],
+  ["Quanta", "Physicists measure the shape of a single photon for the first time"],
+  ["FT", "Europe's carmakers ask Brussels to delay the 2027 emissions targets"],
+].map(([source, title], i) => ({ source, title, topic: ["AI", "Korea", "Markets", "Geopolitics", "Science", "Markets", "AI", "Korea", "Geopolitics", "Science", "Markets", "Korea", "AI", "Science", "Geopolitics"][i], at: Date.now() - (i + 1) * 900e3 }));
 await out("news-instinct", () => renderNews(font, { items: radar, tz, now, footer: "Instinct news radar · updated 14:02", bat }));

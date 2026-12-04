@@ -226,13 +226,17 @@ export function renderNews(font, { items, tz, now, feeds, footer, bat }) {
   meta(top, y + 26, "r26"); y += 96;
   for (const line of c.wrap(top.title, "b44", W - 2 * M, 2)) { c.text(line, M, y, "b44"); y += 54; }
   c.rect(M, y - 22, W - 2 * M, 4); y += 4;
-  // Spread spare room between the first nine rows (up to 14 px each), so ten stories always come first.
-  const rows = rest.slice(0, 9).map((it) => ({ it, lines: c.wrap(it.title, "b30", W - 2 * M, 2) }));
-  const need = rows.reduce((t, r) => t + 52 + r.lines.length * 38, 0);
-  const pad = rows.length ? Math.max(0, Math.min(14, Math.floor((H - 70 - y - need) / rows.length))) : 0;
+  // As many rows as fit, then spread what's left between them (up to 14 px each).
+  const rows = []; let need = 0;
+  for (const it of rest) {
+    const lines = c.wrap(it.title, "b30", W - 2 * M, 2), h = 52 + lines.length * 38;
+    if (y + need + h > H - 84) break;
+    rows.push({ it, lines }); need += h;
+  }
+  const pad = rows.length ? Math.max(0, Math.min(14, Math.floor((H - 84 - y - need) / rows.length))) : 0;
   for (const { it, lines } of rows) {
     const hgt = 32 + lines.length * 38 + 20 + pad;
-    if (y + hgt > H - 70) break;
+    if (y + hgt > H - 84) break;
     meta(it, y + 22 + pad / 2, "r22");
     lines.forEach((l, i) => c.text(l, M, y + 60 + pad / 2 + i * 38, "b30"));
     y += hgt; c.rect(M, y - 6, W - 2 * M, 2, LIGHT);
