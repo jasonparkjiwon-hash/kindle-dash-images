@@ -68,6 +68,7 @@ export async function spotifyNow(env, storage) {
   if (cur?.item && cur.currently_playing_type === "track") {
     const now = track(cur.item);
     return { ...now, playing: !!cur.is_playing, at: Math.floor((cur.timestamp || t) / 1000),
+      progress: cur.progress_ms ?? null, duration: cur.item.duration_ms ?? null, fetchedAt: live.now.t,
       recent: recent.filter((r) => r.title !== now.title).slice(0, 3), source: "Spotify" };
   }
   if (!recent.length) return null;

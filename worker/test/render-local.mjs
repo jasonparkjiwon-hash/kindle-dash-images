@@ -8,7 +8,9 @@ import { SAMPLE_TRACK } from "../src/feeds.js";
 import { TICKERS } from "../src/data.js";
 
 const font = loadFont(readFileSync(new URL("../src/font.bin", import.meta.url)), readFileSync(new URL("../src/hangul.bin", import.meta.url)));
-const data = Object.fromEntries(TICKERS.map((t) => [t.id, JSON.parse(readFileSync(new URL(`../../data/${t.id}.json`, import.meta.url)))]));
+// Tickers without a data file yet (added before the chart workflow's next run) borrow KOSPI's bars.
+const dataFile = (id) => { try { return readFileSync(new URL(`../../data/${id}.json`, import.meta.url)); } catch { return readFileSync(new URL("../../data/KS11.json", import.meta.url)); } };
+const data = Object.fromEntries(TICKERS.map((t) => [t.id, JSON.parse(dataFile(t.id))]));
 mkdirSync(new URL("./out/", import.meta.url), { recursive: true });
 const bat = { level: 84, charging: false, ip: "192.168.1.142" };
 const now = new Date(), tz = process.env.TZ_NAME || "Asia/Seoul";
@@ -41,6 +43,8 @@ const track = { ...SAMPLE_TRACK, source: "Last.fm", recent: [{ title: "Goldie", 
 await out("nowplaying", () => renderNowPlaying(font, { track, art, tz, now, bat }));
 const ko = { title: "너의 밤이 되어줄게 (Feat. 용준형 of BEAST)", artist: "Realslow, 용준형", album: "너의 밤이 되어줄게", playing: false, at: Date.now() / 1000 - 7200, source: "ListenBrainz",
   recent: [{ title: "고백", artist: "델리스파이스", at: Date.now() / 1000 - 7300 }, { title: "Insomnia", artist: "Realslow", at: Date.now() / 1000 - 7500 }] };
+const lyr = { synced: true, lines: [["Ooh, you know that I love you (oh)", 0], ["Can't you see my eye?", 4000], ["There's only one the Realslow", 8000], ["내가 달리는 길은 love, love, love, love", 12000], ["허나 그 길엔 온통 덫, 덫, 덫, 덫", 16000], ["피할 수 없는 함정은 맘의 겁, 겁, 겁, 겁", 20000], ["", 23000], ["마치 늪처럼 용기를 삼켜 점점", 24000], ["난 작아져 사라져가는 얼굴의 밝은 표정", 28000], ["내 고백에 등 돌린 채 외면할까 봐 자꾸 두려워", 32000], ["바늘 같은 걱정을 베고서 오지 않는 잠을 청하고", 36000], ["꿈보다 더 생생한 네 생각 때문에 끝내 밤을 새워", 40000], ["Feels like insomnia, ah", 44000], ["Feels like insomnia, ah", 48000], ["Feels like insomnia, ah", 52000], ["너라는 곳을 향해 외로워도 가는 길", 56000], ["Love, love, love, love", 60000], ["몇 번을 넘어져도 일어서 갈 테지", 64000]].map(([s, t]) => ({ s, t })) };
+await out("nowplaying-lyrics", () => renderNowPlaying(font, { track: { ...ko, playing: true, duration: 206000 }, art: null, tz, now, bat, lyr, pos: 17000 }));
 await out("nowplaying-ko", () => renderNowPlaying(font, { track: ko, art: null, tz, now, bat }));
 await out("nowplaying-noart", () => renderNowPlaying(font, { track: SAMPLE_TRACK, art: null, tz, now }));
 await out("agents", () => renderAgents(font, { data: { ...SAMPLE_AGENTS, sample: true }, tz, now, bat: { level: 12, charging: true } }));

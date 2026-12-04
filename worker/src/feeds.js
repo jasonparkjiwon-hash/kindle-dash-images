@@ -105,3 +105,30 @@ export async function cover(track) {
     return decodePng(new Uint8Array(await r.arrayBuffer()));
   }).catch(() => null);
 }
+
+// ---------- lyrics ----------
+// LRCLIB (lrclib.net): free, no key, many Korean songs, often with timestamps per line.
+// Returns {synced, lines:[{t (ms or null), s}]} or {instrumental:true}, or null when none found.
+export async function lyrics(track) {
+  if (!track?.title || track.source === "sample") return null;
+  const title = track.title.replace(/\s*[([](feat|ft|with|prod)\.?[^)\]]*[)\]]/gi, "").trim();
+  const artist = (track.artist || "").split(/,|&| x | feat\.? /i)[0].trim();
+  return cached(`lyrics:${artist}|${title}`, 86400, async () => {
+    const q = new URLSearchParams({ track_name: title, artist_name: artist });
+    const r = await fetch(`https://lrclib.net/api/search?${q}`, { headers: { "User-Agent": UA, "Lrclib-Client": UA } });
+    if (!r.ok) throw new Error(`lrclib HTTP ${r.status}`);
+    const list = await r.json();
+    const hit = list.find((x) => x.syncedLyrics) || list.find((x) => x.plainLyrics) || list.find((x) => x.instrumental);
+    if (!hit) return null;
+    if (hit.instrumental && !hit.plainLyrics) return { instrumental: true, lines: [] };
+    if (hit.syncedLyrics) {
+      const lines = [];
+      for (const l of hit.syncedLyrics.split("\n")) {
+        const m = l.match(/^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/); if (!m) continue;
+        lines.push({ t: Math.round((+m[1] * 60 + +m[2]) * 1000), s: m[3].trim() });
+      }
+      if (lines.length) return { synced: true, lines };
+    }
+    return { synced: false, lines: hit.plainLyrics.split("\n").map((s) => ({ t: null, s: s.trim() })) };
+  }).catch(() => null);
+}
