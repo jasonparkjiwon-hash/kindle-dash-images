@@ -27,7 +27,7 @@ export function battery(c, bat) {
 }
 
 // ---------- home: clock + four live quote tiles ----------
-export function renderHome(font, { quotes, tz, now, bat }) {
+export function renderHome(font, { quotes, tz, now, bat, footer }) {
   const c = new Canvas(W, H, font);
   const nowSec = now.getTime() / 1000;
   c.text(dateIn(now, tz), M, 100, "b44");
@@ -39,7 +39,7 @@ export function renderHome(font, { quotes, tz, now, bat }) {
   quotes.forEach((q, i) => tile(c, q, M + (i % 2) * (tw + gap), top + Math.floor(i / 2) * (th + gap), tw, th));
 
   const anyDelayed = quotes.some((q) => !q.live);
-  c.text(anyDelayed ? "Yahoo Finance · some quotes delayed" : "Yahoo Finance · quotes refresh every minute", M, H - 34, "r22", GRAY);
+  c.text(footer || (anyDelayed ? "Yahoo Finance · some quotes delayed" : "Yahoo Finance · quotes refresh every minute"), M, H - 34, "r22", GRAY);
   battery(c, bat);
   return c;
 }
@@ -50,7 +50,7 @@ function tile(c, q, x, y, w, h) {
   if (!q || q.price == null) { c.text(q?.name || "?", x + p, y + 66, "b36"); c.text("no data", x + p, y + 150, "r30", GRAY); return; }
   const ch = q.price - q.prev, pct = (ch / q.prev) * 100;
   c.text(q.name, x + p, y + 66, "b36");
-  c.text(q.open ? "open" : "closed", x + w - p, y + 66, "r26", GRAY, "right");
+  if (!q.fromInstinct) c.text(q.open ? "open" : "closed", x + w - p, y + 66, "r26", GRAY, "right");
   const priceStr = fmt(q.price, q.dp);
   c.text(priceStr, x + p, y + 150, c.fit(priceStr, ["b64", "b44"], w - 2 * p));
   const chStr = fixMinus(`${ch >= 0 ? "▲" : "▼"} ${sign(ch)}${fmt(Math.abs(ch), q.dp)}  ${sign(ch)}${Math.abs(pct).toFixed(2)}%`);
@@ -60,6 +60,7 @@ function tile(c, q, x, y, w, h) {
 
   // sparkline with the previous close as a dotted baseline
   const sx = x + p, sw = w - 2 * p, sy = y + 250, sh = h - 250 - 70;
+  if (q.fromInstinct && q.spark.length < 2) { c.text([q.asof, q.sparkLabel].filter(Boolean).join(" · "), x + p, y + h - 30, "r22", GRAY); return; } // no made-up line
   const vals = q.spark.length ? q.spark : [q.prev, q.price];
   let lo = Math.min(...vals, q.prev), hi = Math.max(...vals, q.prev);
   if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
@@ -69,7 +70,7 @@ function tile(c, q, x, y, w, h) {
   // an intraday line only fills the part of the session that has happened (~78 five-minute bars a day)
   const span = q.sparkLabel === "today" ? Math.max(n, q.open ? 78 : n) : n;
   c.polyline(vals.map((v, i) => [sx + (i / span) * sw, Y(v)]), 4, 0);
-  c.text(`${q.asof} · ${q.sparkLabel}`, x + p, y + h - 30, "r22", GRAY);
+  c.text([q.asof, q.sparkLabel].filter(Boolean).join(" · "), x + p, y + h - 30, "r22", GRAY);
 }
 
 // ---------- chart: one ticker, 120 daily candles, MA20/MA60, volume ----------
@@ -194,7 +195,7 @@ function ago(sec) {
 }
 
 // ---------- news ----------
-export function renderNews(font, { items, tz, now, feeds, bat }) {
+export function renderNews(font, { items, tz, now, feeds, footer, bat }) {
   const c = new Canvas(W, H, font);
   header(c, "Headlines", now, tz);
   if (!items.length) { c.text("No headlines right now.", M, 300, "b44"); c.text("The news feeds didn't answer; trying again soon.", M, 360, "r30", GRAY); battery(c, bat); return c; }
@@ -210,14 +211,15 @@ export function renderNews(font, { items, tz, now, feeds, bat }) {
   // the rest, as rows: source + age on the left, headline on the right
   const colX = M + 200, colW = W - M - colX;
   for (const it of rest) {
-    const lines = c.wrap(it.title, "b36", colW, 2), hgt = 30 + lines.length * 46 + 26;
+    const lines = c.wrap(it.title, "b36", colW, 2), hgt = 30 + Math.max(lines.length * 46, it.at && it.source.length > 12 ? 76 : 0) + 26;
     if (y + hgt > H - 80) break;
-    c.text(it.source, M, y + 36, "b26", 51);
-    if (it.at) c.text(ago(nowSec - it.at / 1000), M, y + 68, "r22", GRAY);
+    const src = c.wrap(it.source, "b26", colX - M - 20, 2); // long outlet names ("Foreign Affairs") take two lines
+    src.forEach((l, i) => c.text(l, M, y + 36 + i * 30, "b26", 51));
+    if (it.at) c.text(ago(nowSec - it.at / 1000), M, y + 68 + (src.length - 1) * 30, "r22", GRAY);
     lines.forEach((l, i) => c.text(l, colX, y + 38 + i * 46, "b36"));
     y += hgt; c.rect(M, y - 14, W - 2 * M, 2, LIGHT);
   }
-  c.text(`${feeds} · refreshes every 10 min`, M, H - 34, "r22", GRAY);
+  c.text(footer || `${feeds} · refreshes every 10 min`, M, H - 34, "r22", GRAY);
   battery(c, bat);
   return c;
 }
