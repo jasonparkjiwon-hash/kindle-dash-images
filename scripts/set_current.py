@@ -1,14 +1,14 @@
 """Put an image at current.png, the file the Kindle shows.
 
 Usage: python3 scripts/set_current.py <repo path or https URL>
-A repo PNG that is already 1072x1448 grayscale is copied byte for byte, so a
+A repo PNG that is already screen-sized grayscale is copied byte for byte, so a
 chart picked here keeps updating with the chart workflow. Anything else is
-fitted onto a white 1072x1448 page and converted to 16-level grayscale.
+fitted onto a white screen-sized page (SIZE file) and converted to 16-level grayscale.
 """
-import io, shutil, sys, urllib.request
+import io, os, shutil, sys, urllib.request
 from PIL import Image
 
-W, H = 1072, 1448
+W, H = map(int, (os.environ.get("SIZE") or open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "SIZE")).read()).strip().split("x"))
 src = sys.argv[1].strip()
 if src.startswith(("http://", "https://")):
     req = urllib.request.Request(src, headers={"User-Agent": "kindle-dash"})
