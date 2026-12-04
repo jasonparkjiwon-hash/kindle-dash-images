@@ -15,7 +15,6 @@ FULL_EVERY=${FULL_EVERY:-1}
 REDRAW_EVERY=${REDRAW_EVERY:-1800}
 WIFI_SSH=${WIFI_SSH:-1}
 STOP_GUI=${STOP_GUI:-auto}  # auto = stop the home screen while swipe is on, so touches only reach the dashboard
-GUIF=/var/tmp/kdash.gui-stopped
 SHOW_KEY=${SHOW_KEY:-}  # the Worker's SHOW_KEY: lets swipes on the Kindle change the page
 SWIPE=${SWIPE:-1}       # 1 = swipe left/right to change page (needs SHOW_KEY and KOReader's LuaJIT)
 LUAJIT=${LUAJIT:-/mnt/us/koreader/luajit}
@@ -32,6 +31,7 @@ running() { [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; }
 # /var/tmp/kdash.stop marks a stop by hand (kdash stop or the 3-second hold). It stays until
 # "kdash start" or a reboot, so the boot job doesn't start the dashboard again when the home screen comes back.
 stopped() { [ -f "$D/disabled" ] || [ -f /var/tmp/kdash.stop ]; }
+boot_id() { cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown; }
 
 wifi_ssh() {
   # Same steps Jobman uses for its Wi-Fi SSH, so remote access comes back after a reboot.
@@ -72,11 +72,18 @@ stop_gui() {
   # The home screen holds the touchscreen, so swipes went to it (and could tap things like Jobman).
   # Stopping it hands the touchscreen to the dashboard. Wi-Fi and SSH run separately and stay up.
   case $STOP_GUI in 1) ;; auto) [ "$SWIPE_READY" = 1 ] || return 0 ;; *) return 0 ;; esac
-  stop lab126_gui >/dev/null 2>&1 && { touch "$GUIF"; log "home screen stopped while the dashboard runs"; sleep 3; }
+  stop lab126_gui >/dev/null 2>&1 && { log "home screen stopped while the dashboard runs"; sleep 3; }
   lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null  # make sure Wi-Fi stays on
 }
 
-start_gui() { [ -f "$GUIF" ] || return 0; rm -f "$GUIF"; start lab126_gui >/dev/null 2>&1; log "home screen started again"; }
+start_gui() {
+  # Bring the home screen back whenever it isn't running (asking upstart, rather than trusting a marker file).
+  [ "$STOP_GUI" = 0 ] && return 0
+  status lab126_gui 2>/dev/null | grep -q 'start/' && return 0
+  # The home screen takes up to a minute to draw itself; say so, so the screen doesn't look frozen.
+  eips -c >/dev/null 2>&1; eips 3 30 "Dashboard stopped. Home screen loading..." >/dev/null 2>&1
+  if start lab126_gui >/dev/null 2>&1; then log "home screen started again"; else log "couldn't start the home screen (start lab126_gui failed)"; fi
+}
 
 start_swipe() {
   [ "$SWIPE_READY" = 1 ] || return 0
@@ -180,10 +187,10 @@ run() {
   [ -f "$D/disabled" ] && { log "disabled, not starting"; exit 0; }
   running && { echo "already running"; exit 0; }
   # Starting the home screen again after a stop by hand also fires the boot job; don't come back then.
+  # The stop marker holds the boot it was made in, so one left from before a reboot doesn't count.
   if [ -f /var/tmp/kdash.stop ]; then
-    booted=$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) ))
-    [ "$(date -r /var/tmp/kdash.stop +%s 2>/dev/null || echo 0)" -ge "$booted" ] && { log "stopped by hand; not starting until 'kdash start' or a reboot"; exit 0; }
-    rm -f /var/tmp/kdash.stop  # left from before a reboot
+    [ "$(cat /var/tmp/kdash.stop 2>/dev/null)" = "$(boot_id)" ] && { log "stopped by hand; not starting until 'kdash start' or a reboot"; exit 0; }
+    rm -f /var/tmp/kdash.stop
   fi
   echo $$ > "$PIDF"; mkdir -p "$C"; rm -f "$C/nocert" "$C"/ip.*  # ip.*: saved addresses from an older version
   log "start: checking $URL every ${INTERVAL}s"
@@ -237,7 +244,7 @@ cleanup() {
 case "$1" in
   run) run "$2" ;;
   start) rm -f /var/tmp/kdash.stop; running && echo "already running" || { nohup sh "$D/kdash" run now >/dev/null 2>&1 & echo "started"; } ;;
-  stop) touch /var/tmp/kdash.stop; running && kill "$(cat "$PIDF")" 2>/dev/null; cleanup; echo "stopped" ;;
+  stop) boot_id > /var/tmp/kdash.stop; running && kill "$(cat "$PIDF")" 2>/dev/null; cleanup; echo "stopped" ;;
   status) running && echo "running (pid $(cat "$PIDF")), checking every ${INTERVAL}s" || echo "not running"; [ -f "$D/disabled" ] && echo "disabled at boot"; tail -n 5 "$LOG" 2>/dev/null ;;
   redraw) draw f; echo "redrawn" ;;
   step)  # step next|prev: show the next/previous page now, then switch the Worker to it
