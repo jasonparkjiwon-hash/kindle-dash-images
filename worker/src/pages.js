@@ -27,14 +27,14 @@ export function battery(c, bat) {
 }
 
 // ---------- home: clock + four live quote tiles ----------
-// Home layout, shared with the Worker's tap handling: range tabs under the clock, then 2x2 tiles.
-const TAB_Y = 462, TAB_H = 72, TILE_TOP = 560, GAP = 30;
+// Home layout, shared with the Worker's tap handling: header with a small clock, range tabs, then 2x3 tiles.
+const TAB_Y = 182, TAB_H = 72, TILE_TOP = 282, GAP = 26, ROWS = 3;
 export const HOME_RANGES = ["1D", "1W", "1M", "6M", "1Y"];
 export function homeLayout() {
   const tabW = (W - 2 * M) / HOME_RANGES.length;
   const tabs = HOME_RANGES.map((r, i) => ({ range: r, x: M + i * tabW, y: TAB_Y, w: tabW, h: TAB_H }));
-  const tw = (W - 2 * M - GAP) / 2, th = (H - TILE_TOP - 70 - GAP) / 2;
-  const tiles = [0, 1, 2, 3].map((i) => ({ tile: i, x: M + (i % 2) * (tw + GAP), y: TILE_TOP + Math.floor(i / 2) * (th + GAP), w: tw, h: th }));
+  const tw = (W - 2 * M - GAP) / 2, th = (H - TILE_TOP - 70 - (ROWS - 1) * GAP) / ROWS;
+  const tiles = Array.from({ length: 2 * ROWS }, (_, i) => ({ tile: i, x: M + (i % 2) * (tw + GAP), y: TILE_TOP + Math.floor(i / 2) * (th + GAP), w: tw, h: th }));
   return { tabs, tiles };
 }
 export function homeHit(x, y) {
@@ -44,12 +44,7 @@ export function homeHit(x, y) {
 
 export function renderHome(font, { quotes, tz, now, bat, footer, range = "1D" }) {
   const c = new Canvas(W, H, font);
-  const nowSec = now.getTime() / 1000;
-  c.text(dateIn(now, tz), M, 100, "b44");
-  c.text(cityOf(tz), W - M, 100, "r30", GRAY, "right");
-  c.text(timeIn(nowSec, tz), W / 2, 395, "b300", 0, "center");
-  c.rect(M, 430, W - 2 * M, 6);
-
+  header(c, "Markets", now, tz);
   const { tabs, tiles } = homeLayout();
   for (const t of tabs) { // the chosen range is drawn inverted
     const on = t.range === range, x = Math.round(t.x) + 4, w = Math.round(t.w) - 8;
@@ -67,20 +62,20 @@ export function renderHome(font, { quotes, tz, now, bat, footer, range = "1D" })
 function tile(c, q, x, y, w, h) {
   const p = 32;
   c.box(x, y, w, h, 3);
-  if (!q || q.price == null) { c.text(q?.name || "?", x + p, y + 66, "b36"); c.text("no data", x + p, y + 150, "r30", GRAY); return; }
+  if (!q || q.price == null) { c.text(q?.name || "?", x + p, y + 60, "b36"); c.text("no data", x + p, y + 140, "r30", GRAY); return; }
   const ch = q.price - q.prev, pct = (ch / q.prev) * 100;
-  c.text(q.name, x + p, y + 66, "b36");
-  if (!q.fromInstinct) c.text(q.open ? "open" : "closed", x + w - p, y + 66, "r26", GRAY, "right");
+  c.text(c.wrap(q.name, "b36", w - 2 * p - 110, 1)[0] || "", x + p, y + 60, "b36");
+  if (!q.fromInstinct) c.text(q.open ? "open" : "closed", x + w - p, y + 60, "r26", GRAY, "right");
   const priceStr = fmt(q.price, q.dp);
-  c.text(priceStr, x + p, y + 150, c.fit(priceStr, ["b64", "b44"], w - 2 * p));
+  c.text(priceStr, x + p, y + 138, c.fit(priceStr, ["b64", "b44"], w - 2 * p));
   const chStr = fixMinus(`${ch >= 0 ? "▲" : "▼"} ${sign(ch)}${fmt(Math.abs(ch), q.dp)}  ${sign(ch)}${Math.abs(pct).toFixed(2)}%`);
   if (ch < 0) { // down days get an inverted band so they read at a glance
-    const tw = c.measure(chStr, "b30") + 20; c.rect(x + p - 10, y + 172, tw, 46, 0); c.text(chStr, x + p, y + 206, "b30", 255);
-  } else c.text(chStr, x + p, y + 206, "b30");
+    const tw = c.measure(chStr, "b30") + 20; c.rect(x + p - 10, y + 158, tw, 46, 0); c.text(chStr, x + p, y + 192, "b30", 255);
+  } else c.text(chStr, x + p, y + 192, "b30");
 
   // sparkline with the previous close as a dotted baseline
-  const sx = x + p, sw = w - 2 * p, sy = y + 250, sh = h - 250 - 70;
-  if (q.fromInstinct && q.spark.length < 2) { c.text([q.asof, q.sparkLabel].filter(Boolean).join(" · "), x + p, y + h - 30, "r22", GRAY); return; } // no made-up line
+  const sx = x + p, sw = w - 2 * p, sy = y + 228, sh = h - 228 - 62;
+  if (q.fromInstinct && q.spark.length < 2) { c.text([q.asof, q.sparkLabel].filter(Boolean).join(" · "), x + p, y + h - 24, "r22", GRAY); return; } // no made-up line
   const vals = q.spark.length ? q.spark : [q.prev, q.price], base = q.base ?? q.prev; // dotted line: where the range started
   let lo = Math.min(...vals, base), hi = Math.max(...vals, base);
   if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
@@ -90,7 +85,7 @@ function tile(c, q, x, y, w, h) {
   // an intraday line only fills the part of the session that has happened (~78 five-minute bars a day)
   const span = q.sparkLabel === "today" ? Math.max(n, q.open ? 78 : n) : n;
   c.polyline(vals.map((v, i) => [sx + (i / span) * sw, Y(v)]), 4, 0);
-  c.text([q.asof, q.sparkLabel].filter(Boolean).join(" · "), x + p, y + h - 30, "r22", GRAY);
+  c.text([q.asof, q.sparkLabel].filter(Boolean).join(" · "), x + p, y + h - 24, "r22", GRAY);
 }
 
 // ---------- chart: one ticker, 120 daily candles, MA20/MA60, volume ----------
@@ -245,9 +240,58 @@ export function renderNews(font, { items, tz, now, feeds, footer, bat }) {
 }
 
 // ---------- now playing ----------
-export function renderNowPlaying(font, { track, art, tz, now, bat }) {
+// Lyrics fill the space under the song details. With timestamps, the line being sung is bold and
+// the window keeps two earlier lines above it; without, the window follows a guess from the song's position.
+function drawLyrics(c, lyr, top, idx) {
+  c.rect(M, top, W - 2 * M, 3); top += 50;
+  if (lyr.instrumental) { c.text("Instrumental", M, top + 10, "r30", GRAY); return; }
+  const LH = 56, bottom = H - 80, rows = Math.floor((bottom - top) / LH) + 1, maxW = W - 2 * M;
+  const lines = lyr.lines;
+  let start = Math.max(0, (idx < 0 ? 0 : idx) - 2);
+  // Skip blank lines at the start of the window.
+  while (start < lines.length - 1 && !lines[start].s) start++;
+  let y = top, row = 0;
+  for (let i = start; i < lines.length && row < rows; i++) {
+    const l = lines[i];
+    if (!l.s) { if (row > 0) { y += LH / 2; row += 0.5; } continue; } // verse break
+    const cur = lyr.synced && i === idx, key = cur ? "b36" : "r36";
+    const v = lyr.synced && idx >= 0 && i < idx ? GRAY : 0;
+    for (const part of c.wrap(l.s, key, maxW, 2)) {
+      if (row >= rows) break;
+      c.text(part, M, y, key, v); y += LH; row++;
+    }
+  }
+}
+// Index of the lyric line being sung (synced lyrics), or a rough guess from how far into the song it is.
+export function lyricLine(lyr, pos, duration) {
+  if (!lyr?.lines?.length || pos == null) return -1;
+  if (lyr.synced) { let i = -1; for (let k = 0; k < lyr.lines.length; k++) if (lyr.lines[k].t <= pos) i = k; return i; }
+  return duration ? Math.floor((pos / duration) * lyr.lines.length) : -1;
+}
+
+export function renderNowPlaying(font, { track, art, tz, now, bat, lyr, pos }) {
   const c = new Canvas(W, H, font);
   header(c, "Now playing", now, tz, "b44");
+  const nowSec = now.getTime() / 1000;
+  const status = track.source === "set by hand" && track.at ? `Set ${ago(nowSec - track.at)}`
+    : track.playing === false && track.at ? `Last played ${ago(nowSec - track.at)}` : track.playing === false ? "Paused" : "Playing now";
+  const footer = () => { c.text(track.source === "sample" ? "Sample track. Connect ListenBrainz or set it from your phone." : `From ${track.source}`, M, H - 34, "r22", GRAY); battery(c, bat); return c; };
+  if (lyr?.lines?.some((l) => l.s) || lyr?.instrumental) {
+    // With lyrics: a smaller cover on the left, the song beside it, and the lyrics filling the rest.
+    const S = 380, ax = M, ay = 190, rx = M + S + 36, rw = W - M - rx;
+    if (art) { c.image(art.gray, art.w, art.h, ax, ay, S, S); c.box(ax - 3, ay - 3, S + 6, S + 6, 3); }
+    else { c.rect(ax, ay, S, S, 238); c.box(ax, ay, S, S, 3); c.circle(ax + S / 2, ay + S / 2, 90, 0); c.circle(ax + S / 2, ay + S / 2, 24, 238); }
+    const tKey = c.fit(track.title, ["b64", "b44"], rw * 2);
+    const lh = tKey === "b64" ? 70 : 52, tl = c.wrap(track.title, tKey, rw, 3);
+    let y = ay + (tKey === "b64" ? 52 : 40);
+    tl.forEach((l, i) => c.text(l, rx, y + i * lh, tKey)); y += (tl.length - 1) * lh + 52;
+    c.text(c.wrap(track.artist, "r30", rw, 1)[0] || "", rx, y, "r30"); y += 44;
+    const album = track.album && c.wrap(track.album, "r26", rw, 1)[0];
+    if (album) { c.text(album, rx, y, "r26", GRAY); y += 40; }
+    c.text(status, rx, Math.max(y + 10, ay + S - 6), "b26");
+    drawLyrics(c, lyr, ay + S + 34, lyricLine(lyr, pos, track.duration));
+    return footer();
+  }
   const S = 640, cx = (W - S) / 2, cy = 200;
   if (art) { c.image(art.gray, art.w, art.h, cx, cy, S, S); c.box(cx - 3, cy - 3, S + 6, S + 6, 3); }
   else { c.rect(cx, cy, S, S, 238); c.box(cx, cy, S, S, 3); c.circle(W / 2, cy + S / 2, 150, 0); c.circle(W / 2, cy + S / 2, 40, 238); c.circle(W / 2, cy + S / 2, 12, 0); }
@@ -259,9 +303,6 @@ export function renderNowPlaying(font, { track, art, tz, now, bat }) {
   c.text(c.wrap(track.artist, "r36", W - 2 * M, 1)[0] || "", M, y, "r36"); y += 50;
   const album = track.album && c.wrap(track.album, "r30", W - 2 * M, 1)[0];
   if (album) { c.text(album, M, y, "r30", GRAY); y += 44; }
-  const nowSec = now.getTime() / 1000;
-  const status = track.source === "set by hand" && track.at ? `Set ${ago(nowSec - track.at)}`
-    : track.playing === false && track.at ? `Last played ${ago(nowSec - track.at)}` : track.playing === false ? "Paused" : "Playing now";
   y += 14; c.text(status, M, y, "b30");
   if (track.recent?.length) {
     y += 36; c.rect(M, y, W - 2 * M, 3); y += 50; c.text("Before this", M, y, "b26");
@@ -272,9 +313,7 @@ export function renderNowPlaying(font, { track, art, tz, now, bat }) {
       c.rect(M, y + 18, W - 2 * M, 2, LIGHT);
     }
   }
-  c.text(track.source === "sample" ? "Sample track. Connect ListenBrainz or set it from your phone." : `From ${track.source}`, M, H - 34, "r22", GRAY);
-  battery(c, bat);
-  return c;
+  return footer();
 }
 
 // ---------- agents: blob bots with thought bubbles ----------

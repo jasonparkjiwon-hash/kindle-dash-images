@@ -21,9 +21,9 @@ import { DurableObject } from "cloudflare:workers";
 import fontBin from "./font.bin";
 import hangulBin from "./hangul.bin";
 import { loadFont } from "./canvas.js";
-import { homeHit, HOME_RANGES, renderHome, renderChart, renderMessage, renderNews, renderNowPlaying, renderAgents, SAMPLE_AGENTS } from "./pages.js";
+import { homeHit, HOME_RANGES, lyricLine, renderHome, renderChart, renderMessage, renderNews, renderNowPlaying, renderAgents, SAMPLE_AGENTS } from "./pages.js";
 import { TICKERS, tickerById, quote, daily, timeIn } from "./data.js";
-import { headlines, nowPlaying, cover, DEFAULT_FEEDS } from "./feeds.js";
+import { headlines, nowPlaying, cover, lyrics, DEFAULT_FEEDS } from "./feeds.js";
 import { controlPage } from "./control.js";
 import { parseFeed, applyFeed, freshHeadlines, instinctForm } from "./instinct.js";
 import { spotifyReady, loginUrl, finishLogin, spotifyNow } from "./spotify.js";
@@ -248,9 +248,12 @@ export class Dash extends DurableObject {
       const hand = this.state.track?.title && Date.now() / 1000 - (this.state.track.at || 0) < 1800;
       const sp = hand ? null : await spotifyNow(this.env, this.ctx.storage).catch((e) => { console.error(e.message); return null; });
       const track = sp || await nowPlaying(this.env, this.state.track);
-      const art = await cover(track);
-      key = JSON.stringify([page, tz, minute, batKey, track, !!art]);
-      draw = () => renderNowPlaying(font, { track, art, tz, now, bat });
+      const [art, lyr] = await Promise.all([cover(track), lyrics(track)]);
+      // Where the song is now: Spotify's position plus the time since it was read.
+      const pos = track.progress != null ? track.progress + (track.playing ? Date.now() - track.fetchedAt : 0) : null;
+      const { fetchedAt, progress, ...shown } = track;
+      key = JSON.stringify([page, tz, minute, batKey, shown, !!art, lyr ? [lyr.lines.length, lyricLine(lyr, pos, track.duration)] : null]);
+      draw = () => renderNowPlaying(font, { track, art, tz, now, bat, lyr, pos });
     } else if (page === "agents") {
       const data = this.state.agents || { ...SAMPLE_AGENTS, sample: true };
       key = JSON.stringify([page, tz, minute, batKey, data]);

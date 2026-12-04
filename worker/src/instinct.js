@@ -17,7 +17,7 @@
 // }
 // Either part can be sent on its own; the other part is kept.
 
-export const MAX_STOCKS = 4, MAX_HEADLINES = 12;
+export const MAX_STOCKS = 6, MAX_HEADLINES = 12;
 export const HEADLINES_FRESH_H = 24; // after this long without an update, News falls back to the RSS feeds
 
 const str = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);

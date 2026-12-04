@@ -10,6 +10,8 @@ TICKERS = [  # (Yahoo symbol, file name, display name, shown symbol)
     ("000660.KS", "000660_KS", "SK hynix", "000660.KS"),
     ("^IXIC", "IXIC", "Nasdaq Composite", "IXIC"),
     ("^GSPC", "GSPC", "S&P 500", "GSPC"),
+    ("005930.KS", "005930_KS", "Samsung Electronics", "005930.KS"),
+    ("KRW=X", "USDKRW", "USD/KRW", "KRW=X"),
 ]
 OUT = Path(__file__).resolve().parent.parent / "data"
 TZ = {"KST": "KST", "EST": "ET", "EDT": "ET"}
