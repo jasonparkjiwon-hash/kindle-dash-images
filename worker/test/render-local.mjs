@@ -63,7 +63,7 @@ const inbox = [
   { title: "KOSPI closed up 3.2% on chip stocks", source: "News radar", status: "fyi" },
   { title: "Mina moved dinner to 8 pm", source: "Messages", status: "fyi" },
   { title: "Paid the October card bill", source: "Bank", status: "done" },
-].map((x) => ({ from: "", note: "", allDay: false, urgent: false, status: "todo", ...x }));
+].map((x) => ({ from: "", note: "", allDay: false, urgent: false, status: "todo", id: x.title.toLowerCase(), ...x }));
 await out("inbox", () => renderInbox(font, { data: { items: inbox, at: now.getTime() - 600e3 }, tz, now, bat: { level: 12, charging: true } }));
 const claudeItems = JSON.parse(readFileSync(new URL("../../data/inbox-claude.json", import.meta.url))).inbox.map((x) => ({ from: "", note: "", allDay: false, urgent: false, at: 0, source: "Claude", ...x }));
 await out("inbox-claude-only", () => renderInbox(font, { data: { items: claudeItems, at: 0, claudeAt: now.getTime() - 300e3 }, tz, now, bat }));

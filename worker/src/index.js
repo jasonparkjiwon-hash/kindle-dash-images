@@ -84,7 +84,7 @@ export class Dash extends DurableObject {
       if (path === "/show") return await this.show(url, request);
       if (path === "/nowplaying") return await this.setTrack(url, request);
       if (path === "/instinct") return await this.setInstinct(url, request);
-      if (path === "/instinct.json") { const denied = this.authError(url, request, this.env.INSTINCT_KEY); return denied || json(this.state.instinct || {}); } // holds inbox items: key needed
+      if (path === "/instinct.json") { const denied = this.authError(url, request, this.env.INSTINCT_KEY); return denied || json({ ...(this.state.instinct || {}), cleared: this.state.cleared || {} }); } // holds inbox items: key needed
       if (path === "/tap") return await this.tap(url, request);
       if (path === "/spotify/login") return await this.spotifyLogin(url, request);
       if (path === "/spotify/callback") return await this.spotifyCallback(url);
@@ -168,8 +168,35 @@ export class Dash extends DurableObject {
         if (t) { this.state.page = t.id; changed = true; }
       }
     } else if (tickerById(page)) { this.state.page = "home"; changed = true; }
+    else if (page === "agents") {
+      // The X on a "Needs you" row: that item moves to Done (and leaves the page 24 h later).
+      const r = this.renders.get("agents") || await this.live("agents");
+      const box = (r.hits || []).find((b) => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1);
+      if (box) { (this.state.cleared ||= {})[box.id] = Date.now(); changed = true; }
+    }
     if (changed) await this.ctx.storage.put("state", this.state);
     return json({ ok: true, changed, showing: this.state.page, range: this.state.range || "1D" });
+  }
+
+  // Inbox bookkeeping, by title: items cleared with the X count as done, and done items
+  // (cleared, or sent as done) drop off 24 h after they were first seen done. Kept 30 days, so a resent item stays cleared.
+  async inboxState(items) {
+    const now = Date.now(), cleared = (this.state.cleared ||= {}), doneSeen = (this.state.doneSeen ||= {});
+    let dirty = false;
+    for (const m of [cleared, doneSeen]) for (const k in m) if (now - m[k] > 30 * 864e5) { delete m[k]; dirty = true; }
+    const out = [];
+    for (const it of items) {
+      const id = inboxId(it.title);
+      let x = { ...it, id };
+      if (cleared[id] && x.status === "todo") x = { ...x, status: "done", note: "cleared on the Kindle" };
+      if (x.status === "done") {
+        if (!doneSeen[id]) { doneSeen[id] = cleared[id] || now; dirty = true; }
+        if (now - doneSeen[id] > 24 * 3600e3) continue;
+      }
+      out.push(x);
+    }
+    if (dirty) await this.ctx.storage.put("state", this.state);
+    return out;
   }
 
   // The deploy's time zone switches to TZ_AFTER at TZ_UNTIL (Juba until 18 Dec, then Seoul),
@@ -244,7 +271,8 @@ export class Dash extends DurableObject {
       const cl = await claudeInbox(this.env);
       let mine = [];
       try { mine = cl.inbox.length ? parseFeed({ inbox: cl.inbox }).inbox.map((x) => ({ ...x, source: x.source || "Claude" })) : []; } catch (e) { console.error(e.message); }
-      const data = inst.inbox || mine.length ? { items: [...(inst.inbox || []), ...mine], at: inst.inboxAt || 0, claudeAt: mine.length ? cl.updated : 0 } : null;
+      const items = await this.inboxState([...(inst.inbox || []), ...mine]);
+      const data = inst.inbox || mine.length ? { items, at: inst.inboxAt || 0, claudeAt: mine.length ? cl.updated : 0 } : null;
       key = JSON.stringify([page, tz, minute, batKey, data]);
       draw = () => renderInbox(font, { data, tz, now, bat });
     } else {
@@ -259,7 +287,7 @@ export class Dash extends DurableObject {
     let canvas;
     try { canvas = draw(); } catch (e) { console.error(e.stack || e); canvas = renderMessage(font, "Couldn't draw this page", [String(e.message).slice(0, 70)]); }
     const png = await canvas.png();
-    const r = { key, png, etag: `"${hash(key)}"` };
+    const r = { key, png, etag: `"${hash(key)}"`, hits: canvas.hits || null };
     this.renders.set(page, r);
     return r;
   }
@@ -292,6 +320,8 @@ async function instinctQuote(env, s, at, tz, range) {
     return q;
   } catch (e) { return { ...t, price: null, spark: [], err: e.message }; }
 }
+
+const inboxId = (t) => String(t || "").toLowerCase().replace(/\s+/g, " ").trim().slice(0, 120);
 
 function hash(s) { // FNV-1a, 2 rounds -> 16 hex chars
   let a = 0x811c9dc5, b = 0x01000193 ^ s.length;
