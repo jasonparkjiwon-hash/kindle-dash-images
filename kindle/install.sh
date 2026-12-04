@@ -39,7 +39,10 @@ cp -f "$D/kindledash.conf" /etc/upstart/kindledash.conf
 mntroot ro
 sh "$D/kdash" stop >/dev/null 2>&1 || true
 sh "$D/kdash" start
-[ -n "$KDASH_URL" ] && echo "Installed. The Kindle now shows $KDASH_URL and redraws when it changes." || echo "Installed. The Kindle now shows current.png from the repo and redraws when it changes."
+# Report what the config (kept from before, or just updated) points at; blank means the Worker default.
+U=$(sed -n 's/^URL=\([^ #]*\).*/\1/p' "$D/config" | tail -n 1)
+echo "Installed. The Kindle now shows ${U:-the Cloudflare Worker} and redraws when it changes."
+grep -q '^SHOW_KEY=[^ #]' "$D/config" && echo "Swipe and taps are on (SHOW_KEY is set)." || echo "Swipe, taps and the Worker's images need SHOW_KEY= in $D/config (or rerun with KDASH_KEY=)."
 echo "Stop:    sh $D/kdash stop"
 echo "Status:  sh $D/kdash status"
 echo "Redraw:  sh $D/kdash redraw"
