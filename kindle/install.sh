@@ -5,7 +5,7 @@ REPO=${KDASH_REPO:-https://raw.githubusercontent.com/jasonparkjiwon-hash/kindle-
 D=/mnt/us/kindledash
 if grep -q androidboot.veritymode /proc/cmdline 2>/dev/null; then echo "This Kindle is rootless; can't add a boot job."; exit 1; fi
 # Older Kindle certificate bundles can fail on GitHub's HTTPS, so fall back to -k, then wget.
-get() { curl -fsSL "$1" -o "$2" 2>/dev/null || curl -fsSLk "$1" -o "$2" 2>/dev/null || wget -q --no-check-certificate -O "$2" "$1" || { echo "Download failed: $1"; exit 1; }; }
+get() { curl -fsSL -m 30 "$1" -o "$2" 2>/dev/null || curl -fsSLk -m 30 "$1" -o "$2" 2>/dev/null || wget -q -T 30 --no-check-certificate -O "$2" "$1" || { echo "Download failed: $1"; exit 1; }; }
 command -v curl >/dev/null 2>&1 || echo "Note: curl not found, using wget"
 mkdir -p "$D/cache"
 get "$REPO/kindle/kdash" "$D/kdash"
