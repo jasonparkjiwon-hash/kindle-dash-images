@@ -6,7 +6,11 @@
 //   GET /show?page=<name>&key=<SHOW_KEY>   switch the Kindle's page; page=next / page=prev step through
 //                              the four main pages (the Kindle's swipe uses this). &tz=Area/City sets the clock.
 //   GET|POST /nowplaying?key=…&title=…&artist=…&album=…   set the track by hand (when Last.fm isn't set up)
-//   POST /agents?key=…  body {"usage":62,"agents":[{"name","status","thought"}]}   update the agent desk
+//   GET /tap?key=…&x=…&y=…   a tap on the Kindle at screen pixel x,y: on Markets, a range tab
+//                              (1D/1W/1M/6M/1Y) or a stock (opens its chart); on a chart, back to Markets
+//   GET /spotify/login?key=…  sign in to Spotify once, for live Now playing (needs SPOTIFY_CLIENT_ID/SECRET)
+//   POST /instinct?key=<INSTINCT_KEY>  body {"stocks":[…],"headlines":[…],"inbox":[…]}   Instinct sets the Markets
+//                              tiles, the News headlines and the Inbox (see instinct.js). GET /instinct.json?key=… shows what it sent.
 //   GET /pages                 JSON: pages and what is showing now
 //   GET /                      a small phone-friendly control page
 //
@@ -14,23 +18,29 @@
 // images in memory, so a page is drawn at most once a minute however often the Kindle asks.
 import { DurableObject } from "cloudflare:workers";
 import fontBin from "./font.bin";
+import hangulBin from "./hangul.bin";
 import { loadFont } from "./canvas.js";
-import { renderHome, renderChart, renderMessage, renderNews, renderNowPlaying, renderAgents, SAMPLE_AGENTS } from "./pages.js";
-import { TICKERS, tickerById, quote, daily } from "./data.js";
-import { headlines, nowPlaying, cover, DEFAULT_FEEDS } from "./feeds.js";
+import { homeHit, HOME_RANGES, lyricLine, lyricSection, renderHome, renderChart, renderMessage, renderNews, renderNowPlaying, renderInbox } from "./pages.js";
+import { TICKERS, tickerById, quote, daily, timeIn } from "./data.js";
+import { claudeInbox, headlines, nowPlaying, cover, lyrics, DEFAULT_FEEDS } from "./feeds.js";
 import { controlPage } from "./control.js";
+import { parseFeed, applyFeed, freshHeadlines, instinctForm } from "./instinct.js";
+import { spotifyReady, loginUrl, finishLogin, spotifyNow } from "./spotify.js";
 
-const font = loadFont(fontBin);
+const font = loadFont(fontBin, hangulBin);
 // The four main pages, in swipe order. Charts and repo images still work by name, just not in the picker.
 export const PAGES = [
   { name: "home", label: "Markets", sub: "Clock and live quotes" },
   { name: "news", label: "News", sub: "Live headlines" },
   { name: "nowplaying", label: "Now playing", sub: "Track and cover" },
-  { name: "agents", label: "Agents", sub: "Agent desk" },
+  // Still named "agents" so the Kindle's SWIPE_PAGES and saved copies keep working; /page/inbox.png works too.
+  { name: "agents", label: "Inbox", sub: "What needs you today" },
 ];
 const EXTRA = TICKERS.map((t) => t.id).concat(["dashboard"]);
 const STATIC = { dashboard: "samples/dashboard.png" };
 const isRepoPng = (p) => /^(charts|samples)\/[\w.-]+\.png$/.test(p);
+const ALIAS = { inbox: "agents" };
+const pageName = (p) => ALIAS[p] || p;
 const validPage = (p) => PAGES.some((x) => x.name === p) || EXTRA.includes(p) || isRepoPng(p);
 const validTz = (tz) => { try { new Intl.DateTimeFormat("en", { timeZone: tz }); return true; } catch { return false; } };
 
@@ -50,7 +60,8 @@ export class Dash extends DurableObject {
     ctx.blockConcurrencyWhile(async () => {
       this.state = (await ctx.storage.get("state")) || {};
       this.state.page ||= env.DEFAULT_PAGE || "home";
-      this.state.tz ||= env.TZ || "Asia/Seoul";
+      // The deploy's TZ applies until a time zone is picked on the phone page.
+      if (!this.state.tzChosen) this.state.tz = env.TZ || "Africa/Juba";
     });
   }
 
@@ -67,13 +78,17 @@ export class Dash extends DurableObject {
       }
       const m = path.match(/^\/page\/(.+)\.png$/);
       if (m) {
-        const name = decodeURIComponent(m[1]);
+        const name = pageName(decodeURIComponent(m[1]));
         return validPage(name) ? await this.image(name, request) : text(`unknown page ${name}`, 404);
       }
       if (path === "/show") return await this.show(url, request);
       if (path === "/nowplaying") return await this.setTrack(url, request);
-      if (path === "/agents") return await this.setAgents(url, request);
-      if (path === "/pages") return json({ showing: this.state.page, tz: this.state.tz, pages: PAGES, battery: this.bat || null, ip: this.kindleIp || null, lastSeen: this.lastSeen || null });
+      if (path === "/instinct") return await this.setInstinct(url, request);
+      if (path === "/instinct.json") { const denied = this.authError(url, request, this.env.INSTINCT_KEY); return denied || json({ ...(this.state.instinct || {}), cleared: this.state.cleared || {} }); } // holds inbox items: key needed
+      if (path === "/tap") return await this.tap(url, request);
+      if (path === "/spotify/login") return await this.spotifyLogin(url, request);
+      if (path === "/spotify/callback") return await this.spotifyCallback(url);
+      if (path === "/pages") return json({ showing: this.state.page, tz: this.clockTz(), pages: PAGES, battery: this.bat || null, ip: this.kindleIp || null, lastSeen: this.lastSeen || null });
       if (path === "/") return new Response(controlPage(), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
       return text("not found", 404);
     } catch (e) {
@@ -82,16 +97,39 @@ export class Dash extends DurableObject {
     }
   }
 
-  authError(url, request) {
-    const key = url.searchParams.get("key") || (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-    if (!this.env.SHOW_KEY) return text("SHOW_KEY isn't set on the Worker yet", 503);
-    if (!safeEqual(key, this.env.SHOW_KEY)) return text("wrong key", 403);
+  authError(url, request, extraKey, formKey) {
+    const key = formKey || url.searchParams.get("key") || (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+    if (!this.env.SHOW_KEY && !extraKey) return text("SHOW_KEY isn't set on the Worker yet", 503);
+    if (!(extraKey && safeEqual(key, extraKey)) && !(this.env.SHOW_KEY && safeEqual(key, this.env.SHOW_KEY))) return text("wrong key", 403);
     return null;
+  }
+
+  // Instinct's feed. Its own key (INSTINCT_KEY) can only do this; SHOW_KEY works too.
+  async setInstinct(url, request) {
+    const html = (msg, status = 200) => new Response(instinctForm(msg), { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+    let raw = null, formKey = null, isForm = false;
+    if (request.method === "POST") {
+      // JSON body (any content type, so a bare `curl -d '{…}'` works), or the form below (urlencoded or multipart)
+      if (/multipart\/form-data/.test(request.headers.get("content-type") || "")) { const f = await request.formData(); raw = f.get("data"); formKey = f.get("key"); isForm = true; }
+      else {
+        raw = await request.text();
+        if (!/^\s*[{[]/.test(raw)) { const f = new URLSearchParams(raw); raw = f.get("data"); formKey = f.get("key"); isForm = true; }
+      }
+    } else raw = url.searchParams.get("data");
+    if (raw == null || raw === "") return request.method === "GET" ? html() : text("send JSON in the body", 400);
+    const denied = this.authError(url, request, this.env.INSTINCT_KEY, formKey);
+    if (denied) return isForm ? html("Wrong key.", 403) : denied;
+    let upd;
+    try { upd = parseFeed(JSON.parse(raw)); } catch (e) { return isForm ? html(`Not saved: ${e.message}`, 400) : text(`not saved: ${e.message}`, 400); }
+    this.state.instinct = applyFeed(this.state.instinct, upd);
+    await this.ctx.storage.put("state", this.state);
+    const i = this.state.instinct, summary = { ok: true, stocks: i.stocks?.map((s) => s.name) || null, headlines: i.headlines?.length || 0, inbox: i.inbox ? i.inbox.length : null };
+    return isForm ? html(`Saved: ${summary.stocks ? summary.stocks.join(", ") : "built-in stocks"}; ${summary.headlines} headlines; ${summary.inbox ?? "no"} inbox items.`) : json(summary);
   }
 
   async show(url, request) {
     const denied = this.authError(url, request); if (denied) return denied;
-    let page = url.searchParams.get("page"); const tz = url.searchParams.get("tz");
+    let page = url.searchParams.get("page"); if (page) page = pageName(page); const tz = url.searchParams.get("tz");
     if (page === "next" || page === "prev") {
       const i = PAGES.findIndex((p) => p.name === this.state.page), n = PAGES.length;
       page = PAGES[i < 0 ? 0 : (i + (page === "next" ? 1 : n - 1)) % n].name;
@@ -99,7 +137,7 @@ export class Dash extends DurableObject {
     if (page && !validPage(page)) return text(`unknown page ${page}`, 400);
     if (tz && !validTz(tz)) return text(`unknown time zone ${tz}`, 400);
     if (page) this.state.page = page;
-    if (tz) this.state.tz = tz;
+    if (tz) { this.state.tz = tz; this.state.tzChosen = true; }
     await this.ctx.storage.put("state", this.state);
     return json({ ok: true, showing: this.state.page, tz: this.state.tz });
   }
@@ -117,21 +155,71 @@ export class Dash extends DurableObject {
     return json({ ok: true, track: this.state.track || null });
   }
 
-  async setAgents(url, request) {
+  async tap(url, request) {
     const denied = this.authError(url, request); if (denied) return denied;
-    let d;
-    try { d = request.method === "POST" ? await request.json() : JSON.parse(url.searchParams.get("data") || "{}"); } catch { return text("body must be JSON", 400); }
-    if (d.clear) delete this.state.agents;
-    else {
-      const ST = ["working", "needs you", "done", "idle"];
-      this.state.agents = {
-        usage: d.usage == null ? null : Math.max(0, Math.min(100, +d.usage)),
-        agents: (d.agents || []).slice(0, 6).map((a) => ({ name: String(a.name || "?").slice(0, 24), status: ST.includes(a.status) ? a.status : "working", thought: String(a.thought || "").slice(0, 80) })),
-        updated: Math.floor(Date.now() / 1000),
-      };
+    const x = +url.searchParams.get("x"), y = +url.searchParams.get("y"), page = this.state.page;
+    let changed = false;
+    if (page === "home") {
+      const hit = homeHit(x, y), picks = this.state.instinct?.stocks?.length ? this.state.instinct.stocks : null;
+      if (hit?.range && hit.range !== (this.state.range || "1D")) { this.state.range = hit.range; changed = true; }
+      else if (hit?.tile != null) {
+        const sym = picks ? picks[hit.tile]?.symbol : TICKERS[hit.tile]?.yahoo;
+        const t = TICKERS.find((k) => k.yahoo === sym || k.id === sym); // charts exist for the four main tickers
+        if (t) { this.state.page = t.id; changed = true; }
+      }
+    } else if (tickerById(page)) { this.state.page = "home"; changed = true; }
+    else if (page === "agents") {
+      // The X on a "Needs you" row: that item moves to Done (and leaves the page 24 h later).
+      const r = this.renders.get("agents") || await this.live("agents");
+      const box = (r.hits || []).find((b) => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1);
+      if (box) { (this.state.cleared ||= {})[box.id] = Date.now(); changed = true; }
     }
-    await this.ctx.storage.put("state", this.state);
-    return json({ ok: true, agents: this.state.agents || null });
+    if (changed) await this.ctx.storage.put("state", this.state);
+    return json({ ok: true, changed, showing: this.state.page, range: this.state.range || "1D" });
+  }
+
+  // Inbox bookkeeping, by title: items cleared with the X count as done, and done items
+  // (cleared, or sent as done) drop off 24 h after they were first seen done. Kept 30 days, so a resent item stays cleared.
+  async inboxState(items) {
+    const now = Date.now(), cleared = (this.state.cleared ||= {}), doneSeen = (this.state.doneSeen ||= {});
+    let dirty = false;
+    for (const m of [cleared, doneSeen]) for (const k in m) if (now - m[k] > 30 * 864e5) { delete m[k]; dirty = true; }
+    const out = [];
+    for (const it of items) {
+      const id = inboxId(it.title);
+      let x = { ...it, id };
+      if (cleared[id] && x.status === "todo") x = { ...x, status: "done", note: "cleared on the Kindle" };
+      if (x.status === "done") {
+        if (!doneSeen[id]) { doneSeen[id] = cleared[id] || now; dirty = true; }
+        if (now - doneSeen[id] > 24 * 3600e3) continue;
+      }
+      out.push(x);
+    }
+    if (dirty) await this.ctx.storage.put("state", this.state);
+    return out;
+  }
+
+  // The deploy's time zone switches to TZ_AFTER at TZ_UNTIL (Juba until 18 Dec, then Seoul),
+  // unless a time zone was picked on the phone page.
+  clockTz() {
+    const e = this.env;
+    if (this.state.tzChosen || !e.TZ_UNTIL || !e.TZ_AFTER) return this.state.tz;
+    return Date.now() >= Date.parse(e.TZ_UNTIL) ? e.TZ_AFTER : this.state.tz;
+  }
+
+  async spotifyLogin(url, request) {
+    const denied = this.authError(url, request); if (denied) return denied;
+    if (!spotifyReady(this.env)) return text("Add SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET as repo secrets and redeploy first.", 503);
+    this.spotifyState = crypto.randomUUID();
+    return Response.redirect(loginUrl(this.env, url, this.spotifyState), 302);
+  }
+
+  async spotifyCallback(url) {
+    if (!this.spotifyState || url.searchParams.get("state") !== this.spotifyState) return text("This sign-in link expired. Open /spotify/login?key=… again.", 400);
+    this.spotifyState = null;
+    if (url.searchParams.get("error")) return text(`Spotify said: ${url.searchParams.get("error")}`, 400);
+    await finishLogin(this.env, url, this.ctx.storage);
+    return text("Spotify connected. Now playing will follow it within about 15 seconds.");
   }
 
   async image(page, request) {
@@ -145,30 +233,48 @@ export class Dash extends DurableObject {
   // Live pages: fetch data (cached a minute or two), build a key from what would be drawn,
   // and only draw when that key changes.
   async live(page) {
-    const tz = this.state.tz, now = new Date();
+    const tz = this.clockTz(), now = new Date();
     const minute = Math.floor(now.getTime() / 60000);
     // Battery older than 30 minutes is probably from before a restart; leave it off rather than show a stale number.
     const bat = this.bat && Date.now() - this.bat.t < 30 * 60000 ? { ...this.bat, ip: this.kindleIp } : null;
     const batKey = bat ? [bat.level, bat.charging, bat.ip] : null;
     let key, draw;
+    const inst = this.state.instinct || {};
     if (page === "home") {
-      const quotes = await Promise.all(TICKERS.map((t) => quote(this.env, t)));
-      key = JSON.stringify([page, tz, minute, batKey, quotes.map((q) => [q.price, q.prev, q.open, q.asof, q.spark.length, q.spark.at(-1)])]);
-      draw = () => renderHome(font, { quotes, tz, now, bat });
+      const picks = inst.stocks?.length ? inst.stocks : null;
+      const range = HOME_RANGES.includes(this.state.range) ? this.state.range : "1D";
+      const quotes = picks ? await Promise.all(picks.map((s) => instinctQuote(this.env, s, inst.stocksAt, tz, range))) : await Promise.all(TICKERS.map((t) => quote(this.env, t, range)));
+      const footer = picks ? `Stocks picked by Instinct${quotes.some((q) => q.live) ? " · live quotes from Yahoo Finance" : ""}` : null;
+      key = JSON.stringify([page, tz, minute, batKey, footer, range, quotes.map((q) => [q.name, q.price, q.prev, q.open, q.asof, q.sparkLabel, q.spark.length, q.spark.at(-1)])]);
+      draw = () => renderHome(font, { quotes, tz, now, bat, footer, range });
     } else if (page === "news") {
-      const items = await headlines(this.env);
-      const feeds = (this.env.NEWS_FEEDS || DEFAULT_FEEDS).split(",").map((f) => f.split("|")[0]).join(", ");
-      key = JSON.stringify([page, tz, minute, batKey, items.map((i) => i.title)]);
-      draw = () => renderNews(font, { items, tz, now, feeds, bat });
+      const radar = freshHeadlines(inst);
+      // Newest first (Jason's choice); undated items keep their order after the dated ones.
+      const items = [...(radar || await headlines(this.env))].map((it, i) => [it, i]).sort(([a, i], [b, j]) => (b.at || 0) - (a.at || 0) || i - j).map(([it]) => it);
+      const footer = radar ? `Instinct news radar · updated ${timeIn(inst.headlinesAt / 1000, tz)}`
+        : `${(this.env.NEWS_FEEDS || DEFAULT_FEEDS).split(",").map((f) => f.split("|")[0]).join(", ")} · refreshes every 10 min`;
+      key = JSON.stringify([page, tz, minute, batKey, footer, items.map((i) => [i.topic, i.source, i.title])]);
+      draw = () => renderNews(font, { items, tz, now, footer, bat });
     } else if (page === "nowplaying") {
-      const track = await nowPlaying(this.env, this.state.track);
-      const art = await cover(track);
-      key = JSON.stringify([page, tz, minute, batKey, track, !!art]);
-      draw = () => renderNowPlaying(font, { track, art, tz, now, bat });
+      // A track set by hand in the last 30 minutes wins, then Spotify itself, then ListenBrainz / Last.fm.
+      const hand = this.state.track?.title && Date.now() / 1000 - (this.state.track.at || 0) < 1800;
+      const sp = hand ? null : await spotifyNow(this.env, this.ctx.storage).catch((e) => { console.error(e.message); return null; });
+      const track = sp || await nowPlaying(this.env, this.state.track);
+      const [art, lyr] = await Promise.all([cover(track), lyrics(track)]);
+      // Where the song is now: Spotify's position plus the time since it was read.
+      const pos = track.progress != null ? track.progress + (track.playing ? Date.now() - track.fetchedAt : 0) : null;
+      const { fetchedAt, progress, ...shown } = track;
+      key = JSON.stringify([page, tz, minute, batKey, shown, !!art, lyr ? [lyr.lines.length, lyricSection(font, lyr, lyricLine(lyr, pos, track.duration))] : null]);
+      draw = () => renderNowPlaying(font, { track, art, tz, now, bat, lyr, pos });
     } else if (page === "agents") {
-      const data = this.state.agents || { ...SAMPLE_AGENTS, sample: true };
+      // Instinct's items first, then Claude's (data/inbox-claude.json in the repo, source "Claude").
+      const cl = await claudeInbox(this.env);
+      let mine = [];
+      try { mine = cl.inbox.length ? parseFeed({ inbox: cl.inbox }).inbox.map((x) => ({ ...x, source: x.source || "Claude" })) : []; } catch (e) { console.error(e.message); }
+      const items = await this.inboxState([...(inst.inbox || []), ...mine]);
+      const data = inst.inbox || mine.length ? { items, at: inst.inboxAt || 0, claudeAt: mine.length ? cl.updated : 0 } : null;
       key = JSON.stringify([page, tz, minute, batKey, data]);
-      draw = () => renderAgents(font, { data, tz, now, bat });
+      draw = () => renderInbox(font, { data, tz, now, bat });
     } else {
       const t = tickerById(page);
       const d = await daily(this.env, t);
@@ -181,7 +287,7 @@ export class Dash extends DurableObject {
     let canvas;
     try { canvas = draw(); } catch (e) { console.error(e.stack || e); canvas = renderMessage(font, "Couldn't draw this page", [String(e.message).slice(0, 70)]); }
     const png = await canvas.png();
-    const r = { key, png, etag: `"${hash(key)}"` };
+    const r = { key, png, etag: `"${hash(key)}"`, hits: canvas.hits || null };
     this.renders.set(page, r);
     return r;
   }
@@ -199,6 +305,23 @@ export class Dash extends DurableObject {
     return r;
   }
 }
+
+// One Markets tile for a stock Instinct picked: its own numbers when it sent a price, else live from Yahoo.
+async function instinctQuote(env, s, at, tz, range) {
+  if (s.price != null) {
+    return { name: s.name, symbol: s.symbol, dp: s.dp, price: s.price, prev: s.prev, open: false, spark: s.spark.length > 1 ? s.spark : [],
+      sparkLabel: s.note || "", asof: `Instinct ${timeIn((at || Date.now()) / 1000, tz)}`, live: false, fromInstinct: true };
+  }
+  const known = TICKERS.find((t) => t.yahoo === s.symbol || t.id === s.symbol);
+  const t = { id: known?.id || "", yahoo: s.symbol, name: s.name, symbol: s.symbol, dp: known?.dp ?? 2 };
+  try {
+    const q = await quote(env, t, range);
+    if (!known && q.price >= 10000) q.dp = 0;
+    return q;
+  } catch (e) { return { ...t, price: null, spark: [], err: e.message }; }
+}
+
+const inboxId = (t) => String(t || "").toLowerCase().replace(/\s+/g, " ").trim().slice(0, 120);
 
 function hash(s) { // FNV-1a, 2 rounds -> 16 hex chars
   let a = 0x811c9dc5, b = 0x01000193 ^ s.length;

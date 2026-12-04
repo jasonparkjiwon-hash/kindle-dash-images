@@ -241,6 +241,12 @@ case "$1" in
   step)  # step next|prev: show the next/previous page now, then switch the Worker to it
     [ -n "$SHOW_KEY" ] || { echo "needs SHOW_KEY in the config"; exit 1; }
     mkdir -p "$C"; dir=${2:-next}; step; echo "showing $page" ;;
+  tap)  # tap X Y (screen pixels): the Worker presses what's there; redraw at once if it changed
+    [ -n "$SHOW_KEY" ] || exit 1
+    mkdir -p "$C"; code=$(cget -o "$C/tap.json" "$(base)/tap?x=$2&y=$3&key=$SHOW_KEY")
+    if [ "$code" = 200 ] && grep -q '"changed": true' "$C/tap.json"; then
+      sed -n 's/.*"showing": "\([^"]*\)".*/\1/p' "$C/tap.json" > "$C/page"; touch "$NOW"
+    fi ;;
   disable) touch "$D/disabled"; sh "$D/kdash" stop; echo "won't start on boot (enable to undo)" ;;
   enable) rm -f "$D/disabled"; echo "will start on boot"; sh "$D/kdash" start ;;
   uninstall) sh "$D/kdash" stop; mntroot rw && rm -f /etc/upstart/kindledash.conf; mntroot ro; echo "removed boot job; delete $D to remove the rest" ;;

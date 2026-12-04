@@ -27,7 +27,7 @@ function unescape(s) {
 }
 const tag = (xml, t) => { const m = xml.match(new RegExp(`<${t}[^>]*>([\\s\\S]*?)</${t}>`, "i")); return m ? unescape(m[1]) : ""; };
 
-export async function headlines(env, n = 9) {
+export async function headlines(env, n = 15) {
   const feeds = (env.NEWS_FEEDS || DEFAULT_FEEDS).split(",").map((f) => f.split("|")).filter((f) => f[1]);
   const lists = await Promise.all(feeds.map(([source, url]) => cached(url, 600, async () => {
     const r = await fetch(url, { headers: { "User-Agent": UA } });
@@ -45,6 +45,18 @@ export async function headlines(env, n = 9) {
     if (!seen.has(k)) { seen.add(k); out.push(it); }
   }
   return out;
+}
+
+// ---------- Claude's inbox items: data/inbox-claude.json in the repo, same shape as Instinct's ----------
+// {"updated": "2026-12-04T20:40:00Z", "inbox": [{"title", "status": "todo|done|fyi", "note", "urgent", …}]}
+export async function claudeInbox(env) {
+  return cached("inbox-claude", 120, async () => {
+    const r = await fetch(`https://raw.githubusercontent.com/${env.REPO}/main/data/inbox-claude.json`, { headers: { "User-Agent": UA } });
+    if (r.status === 404) return { inbox: [], updated: 0 };
+    if (!r.ok) throw new Error(`inbox-claude HTTP ${r.status}`);
+    const j = await r.json();
+    return { inbox: Array.isArray(j.inbox) ? j.inbox : [], updated: Date.parse(j.updated || "") || 0 };
+  }).catch(() => ({ inbox: [], updated: 0 }));
 }
 
 // ---------- now playing ----------
@@ -103,5 +115,32 @@ export async function cover(track) {
     const r = await fetch(`https://wsrv.nl/?url=${encodeURIComponent(art)}&w=480&h=480&fit=cover&output=png&filt=greyscale`);
     if (!r.ok) throw new Error(`cover HTTP ${r.status}`);
     return decodePng(new Uint8Array(await r.arrayBuffer()));
+  }).catch(() => null);
+}
+
+// ---------- lyrics ----------
+// LRCLIB (lrclib.net): free, no key, many Korean songs, often with timestamps per line.
+// Returns {synced, lines:[{t (ms or null), s}]} or {instrumental:true}, or null when none found.
+export async function lyrics(track) {
+  if (!track?.title || track.source === "sample") return null;
+  const title = track.title.replace(/\s*[([](feat|ft|with|prod)\.?[^)\]]*[)\]]/gi, "").trim();
+  const artist = (track.artist || "").split(/,|&| x | feat\.? /i)[0].trim();
+  return cached(`lyrics:${artist}|${title}`, 86400, async () => {
+    const q = new URLSearchParams({ track_name: title, artist_name: artist });
+    const r = await fetch(`https://lrclib.net/api/search?${q}`, { headers: { "User-Agent": UA, "Lrclib-Client": UA } });
+    if (!r.ok) throw new Error(`lrclib HTTP ${r.status}`);
+    const list = await r.json();
+    const hit = list.find((x) => x.syncedLyrics) || list.find((x) => x.plainLyrics) || list.find((x) => x.instrumental);
+    if (!hit) return null;
+    if (hit.instrumental && !hit.plainLyrics) return { instrumental: true, lines: [] };
+    if (hit.syncedLyrics) {
+      const lines = [];
+      for (const l of hit.syncedLyrics.split("\n")) {
+        const m = l.match(/^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/); if (!m) continue;
+        lines.push({ t: Math.round((+m[1] * 60 + +m[2]) * 1000), s: m[3].trim() });
+      }
+      if (lines.length) return { synced: true, lines };
+    }
+    return { synced: false, lines: hit.plainLyrics.split("\n").map((s) => ({ t: null, s: s.trim() })) };
   }).catch(() => null);
 }

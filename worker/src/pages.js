@@ -27,19 +27,34 @@ export function battery(c, bat) {
 }
 
 // ---------- home: clock + four live quote tiles ----------
-export function renderHome(font, { quotes, tz, now, bat }) {
-  const c = new Canvas(W, H, font);
-  const nowSec = now.getTime() / 1000;
-  c.text(dateIn(now, tz), M, 100, "b44");
-  c.text(cityOf(tz), W - M, 100, "r30", GRAY, "right");
-  c.text(timeIn(nowSec, tz), W / 2, 395, "b300", 0, "center");
-  c.rect(M, 440, W - 2 * M, 6);
+// Home layout, shared with the Worker's tap handling: header with a small clock, range tabs, then 2x3 tiles.
+const TAB_Y = 182, TAB_H = 72, TILE_TOP = 282, GAP = 26, ROWS = 3;
+export const HOME_RANGES = ["1D", "1W", "1M", "6M", "1Y"];
+export function homeLayout() {
+  const tabW = (W - 2 * M) / HOME_RANGES.length;
+  const tabs = HOME_RANGES.map((r, i) => ({ range: r, x: M + i * tabW, y: TAB_Y, w: tabW, h: TAB_H }));
+  const tw = (W - 2 * M - GAP) / 2, th = (H - TILE_TOP - 70 - (ROWS - 1) * GAP) / ROWS;
+  const tiles = Array.from({ length: 2 * ROWS }, (_, i) => ({ tile: i, x: M + (i % 2) * (tw + GAP), y: TILE_TOP + Math.floor(i / 2) * (th + GAP), w: tw, h: th }));
+  return { tabs, tiles };
+}
+export function homeHit(x, y) {
+  const { tabs, tiles } = homeLayout(), pad = 10;
+  return [...tabs, ...tiles].find((r) => x >= r.x - pad && x < r.x + r.w + pad && y >= r.y - pad && y < r.y + r.h + pad) || null;
+}
 
-  const gap = 30, tw = (W - 2 * M - gap) / 2, th = 520, top = 480;
-  quotes.forEach((q, i) => tile(c, q, M + (i % 2) * (tw + gap), top + Math.floor(i / 2) * (th + gap), tw, th));
+export function renderHome(font, { quotes, tz, now, bat, footer, range = "1D" }) {
+  const c = new Canvas(W, H, font);
+  header(c, "Markets", now, tz);
+  const { tabs, tiles } = homeLayout();
+  for (const t of tabs) { // the chosen range is drawn inverted
+    const on = t.range === range, x = Math.round(t.x) + 4, w = Math.round(t.w) - 8;
+    if (on) c.rect(x, t.y, w, t.h, 0); else c.box(x, t.y, w, t.h, 2);
+    c.text(t.range, x + w / 2, t.y + 49, "b30", on ? 255 : 0, "center");
+  }
+  quotes.forEach((q, i) => { const t = tiles[i]; if (t) tile(c, q, t.x, t.y, t.w, t.h); });
 
   const anyDelayed = quotes.some((q) => !q.live);
-  c.text(anyDelayed ? "Yahoo Finance · some quotes delayed" : "Yahoo Finance · quotes refresh every minute", M, H - 34, "r22", GRAY);
+  c.text(footer || (anyDelayed ? "Yahoo Finance · some quotes delayed" : "Yahoo Finance · tap a range, or a stock for its chart"), M, H - 34, "r22", GRAY);
   battery(c, bat);
   return c;
 }
@@ -47,29 +62,30 @@ export function renderHome(font, { quotes, tz, now, bat }) {
 function tile(c, q, x, y, w, h) {
   const p = 32;
   c.box(x, y, w, h, 3);
-  if (!q || q.price == null) { c.text(q?.name || "?", x + p, y + 66, "b36"); c.text("no data", x + p, y + 150, "r30", GRAY); return; }
+  if (!q || q.price == null) { c.text(q?.name || "?", x + p, y + 60, "b36"); c.text("no data", x + p, y + 140, "r30", GRAY); return; }
   const ch = q.price - q.prev, pct = (ch / q.prev) * 100;
-  c.text(q.name, x + p, y + 66, "b36");
-  c.text(q.open ? "open" : "closed", x + w - p, y + 66, "r26", GRAY, "right");
+  c.text(c.wrap(q.name, "b36", w - 2 * p - 110, 1)[0] || "", x + p, y + 60, "b36");
+  if (!q.fromInstinct) c.text(q.open ? "open" : "closed", x + w - p, y + 60, "r26", GRAY, "right");
   const priceStr = fmt(q.price, q.dp);
-  c.text(priceStr, x + p, y + 150, c.fit(priceStr, ["b64", "b44"], w - 2 * p));
+  c.text(priceStr, x + p, y + 138, c.fit(priceStr, ["b64", "b44"], w - 2 * p));
   const chStr = fixMinus(`${ch >= 0 ? "▲" : "▼"} ${sign(ch)}${fmt(Math.abs(ch), q.dp)}  ${sign(ch)}${Math.abs(pct).toFixed(2)}%`);
   if (ch < 0) { // down days get an inverted band so they read at a glance
-    const tw = c.measure(chStr, "b30") + 20; c.rect(x + p - 10, y + 172, tw, 46, 0); c.text(chStr, x + p, y + 206, "b30", 255);
-  } else c.text(chStr, x + p, y + 206, "b30");
+    const tw = c.measure(chStr, "b30") + 20; c.rect(x + p - 10, y + 158, tw, 46, 0); c.text(chStr, x + p, y + 192, "b30", 255);
+  } else c.text(chStr, x + p, y + 192, "b30");
 
   // sparkline with the previous close as a dotted baseline
-  const sx = x + p, sw = w - 2 * p, sy = y + 250, sh = h - 250 - 70;
-  const vals = q.spark.length ? q.spark : [q.prev, q.price];
-  let lo = Math.min(...vals, q.prev), hi = Math.max(...vals, q.prev);
+  const sx = x + p, sw = w - 2 * p, sy = y + 228, sh = h - 228 - 62;
+  if (q.fromInstinct && q.spark.length < 2) { c.text([q.asof, q.sparkLabel].filter(Boolean).join(" · "), x + p, y + h - 24, "r22", GRAY); return; } // no made-up line
+  const vals = q.spark.length ? q.spark : [q.prev, q.price], base = q.base ?? q.prev; // dotted line: where the range started
+  let lo = Math.min(...vals, base), hi = Math.max(...vals, base);
   if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
   const Y = (v) => sy + sh - ((v - lo) / (hi - lo)) * sh;
-  c.hdots(sx, sx + sw, Math.round(Y(q.prev)), LIGHT - 60, 6, 6, 2);
+  c.hdots(sx, sx + sw, Math.round(Y(base)), LIGHT - 60, 6, 6, 2);
   const n = Math.max(vals.length - 1, 1);
   // an intraday line only fills the part of the session that has happened (~78 five-minute bars a day)
   const span = q.sparkLabel === "today" ? Math.max(n, q.open ? 78 : n) : n;
   c.polyline(vals.map((v, i) => [sx + (i / span) * sw, Y(v)]), 4, 0);
-  c.text(`${q.asof} · ${q.sparkLabel}`, x + p, y + h - 30, "r22", GRAY);
+  c.text([q.asof, q.sparkLabel].filter(Boolean).join(" · "), x + p, y + h - 24, "r22", GRAY);
 }
 
 // ---------- chart: one ticker, 120 daily candles, MA20/MA60, volume ----------
@@ -162,7 +178,7 @@ export function renderChart(font, { d, tz, now }) {
   c.polyline([[262, fy - 6], [312, fy - 6]], 3, 0, [8, 6]); c.text("60-day avg", 322, fy, "r26");
   c.box(484, fy - 24, 12, 24, 2); c.text("up", 506, fy, "r26");
   c.rect(560, fy - 24, 12, 24); c.text("down", 582, fy, "r26");
-  c.text(`${d.live ? "Yahoo Finance" : "repo snapshot"} · ${timeIn(now.getTime() / 1000, tz)}`, W - M, fy, "r26", GRAY, "right");
+  c.text(`tap to go back · ${d.live ? "Yahoo" : "repo snapshot"} ${timeIn(now.getTime() / 1000, tz)}`, W - M, fy, "r26", GRAY, "right");
   return c;
 }
 
@@ -194,38 +210,128 @@ function ago(sec) {
 }
 
 // ---------- news ----------
-export function renderNews(font, { items, tz, now, feeds, bat }) {
+export function renderNews(font, { items, tz, now, feeds, footer, bat }) {
   const c = new Canvas(W, H, font);
   header(c, "Headlines", now, tz);
   if (!items.length) { c.text("No headlines right now.", M, 300, "b44"); c.text("The news feeds didn't answer; trying again soon.", M, 360, "r30", GRAY); battery(c, bat); return c; }
   const nowSec = now.getTime() / 1000, [top, ...rest] = items;
-  // lead story
+  // One small line over each story: TOPIC · Source · age. Headlines run the full width so ten fit.
+  const meta = (it, y, key) => {
+    let x = M;
+    if (it.topic) x += c.text(it.topic.toUpperCase(), x, y, key === "r26" ? "b26" : "r22", 0);
+    const rest = [it.source, it.at ? ago(nowSec - it.at / 1000) : ""].filter(Boolean).join(" · ");
+    c.text((it.topic ? " · " : "") + rest, x, y, key, GRAY);
+  };
   let y = 205;
-  const tagW = c.measure(top.source, "b26") + 24;
-  c.rect(M, y, tagW, 40); c.text(top.source, M + 12, y + 30, "b26", 255);
-  if (top.at) c.text(ago(nowSec - top.at / 1000), M + tagW + 16, y + 30, "r26", GRAY);
-  y += 110;
-  for (const line of c.wrap(top.title, "b64", W - 2 * M, 3)) { c.text(line, M, y, "b64"); y += 74; }
-  y += 6; c.rect(M, y - 30, W - 2 * M, 4);
-  // the rest, as rows: source + age on the left, headline on the right
-  const colX = M + 200, colW = W - M - colX;
+  meta(top, y + 26, "r26"); y += 96;
+  for (const line of c.wrap(top.title, "b44", W - 2 * M, 2)) { c.text(line, M, y, "b44"); y += 54; }
+  c.rect(M, y - 22, W - 2 * M, 4); y += 4;
+  // As many rows as fit, then spread what's left between them (up to 14 px each).
+  const rows = []; let need = 0;
   for (const it of rest) {
-    const lines = c.wrap(it.title, "b36", colW, 2), hgt = 30 + lines.length * 46 + 26;
-    if (y + hgt > H - 80) break;
-    c.text(it.source, M, y + 36, "b26", 51);
-    if (it.at) c.text(ago(nowSec - it.at / 1000), M, y + 68, "r22", GRAY);
-    lines.forEach((l, i) => c.text(l, colX, y + 38 + i * 46, "b36"));
-    y += hgt; c.rect(M, y - 14, W - 2 * M, 2, LIGHT);
+    const lines = c.wrap(it.title, "b30", W - 2 * M, 2), h = 52 + lines.length * 38;
+    if (y + need + h > H - 84) break;
+    rows.push({ it, lines }); need += h;
   }
-  c.text(`${feeds} · refreshes every 10 min`, M, H - 34, "r22", GRAY);
+  const pad = rows.length ? Math.max(0, Math.min(14, Math.floor((H - 84 - y - need) / rows.length))) : 0;
+  for (const { it, lines } of rows) {
+    const hgt = 32 + lines.length * 38 + 20 + pad;
+    if (y + hgt > H - 84) break;
+    meta(it, y + 22 + pad / 2, "r22");
+    lines.forEach((l, i) => c.text(l, M, y + 60 + pad / 2 + i * 38, "b30"));
+    y += hgt; c.rect(M, y - 6, W - 2 * M, 2, LIGHT);
+  }
+  c.text(footer || `${feeds} · refreshes every 10 min`, M, H - 34, "r22", GRAY);
   battery(c, bat);
   return c;
 }
 
 // ---------- now playing ----------
-export function renderNowPlaying(font, { track, art, tz, now, bat }) {
+// Lyrics sit under the song details in two columns, read down the left column then the right.
+// They are split into sections that fill both columns; the page shows the section holding the line
+// being sung and only changes when the song reaches the next section (no per-line highlight).
+const LYR_TOP = 190 + 560 + 34, LYR_LH = 52, LYR_GAP = 40, LYR_KEY = "r30";
+const lyrPages = new WeakMap();
+export function lyricSections(font, lyr) {
+  if (lyrPages.has(lyr)) return lyrPages.get(lyr);
+  const c = new Canvas(1, 1, font), top = LYR_TOP + 50, rows = Math.floor((H - 80 - top) / LYR_LH) + 1;
+  const colW = (W - 2 * M - LYR_GAP) / 2, pages = [];
+  let page = null, col = 0, row = 0;
+  const fresh = () => { page = { first: 0, cols: [[], []] }; pages.push(page); col = 0; row = 0; };
+  (lyr.lines || []).forEach((l, i) => {
+    if (!l.s) { if (page && row > 0) row += 0.5; if (page && row > 0 && row < rows) page.cols[col].push(null); return; }
+    const parts = c.wrap(l.s, LYR_KEY, colW, 2), more = parts.length > 1 ? c.wrap(parts.slice(1).join(" "), LYR_KEY, colW - 30, 1) : [];
+    if (more.length) parts.splice(1, parts.length - 1, ...more);
+    if (!page) { fresh(); page.first = i; }
+    if (row + parts.length > rows) { if (col === 0) { col = 1; row = 0; } else { fresh(); page.first = i; } }
+    parts.forEach((p, j) => { page.cols[col].push({ t: p, x: j ? 30 : 0 }); row++; }); // indent a wrapped line's second half
+  });
+  pages.forEach((p, k) => (p.last = k + 1 < pages.length ? pages[k + 1].first - 1 : Infinity));
+  lyrPages.set(lyr, pages);
+  return pages;
+}
+export function lyricSection(font, lyr, idx) {
+  const pages = lyricSections(font, lyr);
+  const k = pages.findIndex((p) => idx <= p.last);
+  return k < 0 ? Math.max(0, pages.length - 1) : k;
+}
+function drawLyrics(c, lyr, idx) {
+  let y0 = LYR_TOP;
+  c.rect(M, y0, W - 2 * M, 3); y0 += 50;
+  if (lyr.instrumental) { c.text("Instrumental", M, y0 + 10, "r30", GRAY); return; }
+  const pages = lyricSections(c.font, lyr), page = pages[lyricSection(c.font, lyr, idx)];
+  if (!page) return;
+  const colW = (W - 2 * M - LYR_GAP) / 2;
+  page.cols.forEach((lines, k) => {
+    let y = y0;
+    for (const t of lines) { if (t === null) { y += LYR_LH / 2; continue; } c.text(t.t, M + k * (colW + LYR_GAP) + t.x, y, LYR_KEY); y += LYR_LH; }
+  });
+}
+// A static, decorative soundwave filling the space under the song details. Bar heights come
+// from the title, so each song gets its own shape and it never changes between refreshes.
+function soundwave(c, x, y, w, h, seed) {
+  if (h < 60) return;
+  let r = 2166136261;
+  for (const ch of seed) r = Math.imul(r ^ ch.codePointAt(0), 16777619);
+  const rnd = () => ((r = Math.imul(r ^ (r >>> 15), 2246822507) ^ Math.imul(r ^ (r >>> 13), 3266489909)) >>> 0) / 4294967296;
+  const BW = 8, GAP = 6, n = Math.floor((w + GAP) / (BW + GAP)), mid = y + h / 2;
+  for (let i = 0; i < n; i++) {
+    const env = Math.sin(Math.PI * (i + 0.5) / n) * 0.7 + 0.3; // taller in the middle
+    const bh = Math.max(6, Math.round(h * env * (0.25 + 0.75 * rnd())));
+    c.rect(x + i * (BW + GAP), Math.round(mid - bh / 2), BW, bh, 0);
+  }
+}
+// Index of the lyric line being sung (synced lyrics), or a rough guess from how far into the song it is.
+export function lyricLine(lyr, pos, duration) {
+  if (!lyr?.lines?.length || pos == null) return -1;
+  if (lyr.synced) { let i = -1; for (let k = 0; k < lyr.lines.length; k++) if (lyr.lines[k].t <= pos) i = k; return i; }
+  return duration ? Math.floor((pos / duration) * lyr.lines.length) : -1;
+}
+
+export function renderNowPlaying(font, { track, art, tz, now, bat, lyr, pos }) {
   const c = new Canvas(W, H, font);
   header(c, "Now playing", now, tz, "b44");
+  const nowSec = now.getTime() / 1000;
+  const status = track.source === "set by hand" && track.at ? `Set ${ago(nowSec - track.at)}`
+    : track.playing === false && track.at ? `Last played ${ago(nowSec - track.at)}` : track.playing === false ? "Paused" : "Playing now";
+  const footer = () => { c.text(track.source === "sample" ? "Sample track. Connect ListenBrainz or set it from your phone." : `From ${track.source}`, M, H - 34, "r22", GRAY); battery(c, bat); return c; };
+  if (lyr?.lines?.some((l) => l.s) || lyr?.instrumental) {
+    // With lyrics: a large cover on the left, the song beside it, and two columns of lyrics below.
+    const S = 560, ax = M, ay = 190, rx = M + S + 40, rw = W - M - rx;
+    if (art) { c.image(art.gray, art.w, art.h, ax, ay, S, S); c.box(ax - 3, ay - 3, S + 6, S + 6, 3); }
+    else { c.rect(ax, ay, S, S, 238); c.box(ax, ay, S, S, 3); c.circle(ax + S / 2, ay + S / 2, 130, 0); c.circle(ax + S / 2, ay + S / 2, 34, 238); }
+    const tKey = c.fit(track.title, ["b64", "b44"], rw * 3);
+    const lh = tKey === "b64" ? 70 : 52, tl = c.wrap(track.title, tKey, rw, 4);
+    let y = ay + (tKey === "b64" ? 52 : 40);
+    tl.forEach((l, i) => c.text(l, rx, y + i * lh, tKey)); y += (tl.length - 1) * lh + 56;
+    for (const l of c.wrap(track.artist, "r30", rw, 2)) { c.text(l, rx, y, "r30"); y += 42; }
+    y += 4;
+    for (const l of track.album ? c.wrap(track.album, "r26", rw, 2) : []) { c.text(l, rx, y, "r26", GRAY); y += 38; }
+    soundwave(c, rx, y + 10, rw, ay + S - 50 - (y + 10), track.title || "");
+    c.text(status, rx, Math.max(y + 10, ay + S - 6), "b26");
+    drawLyrics(c, lyr, lyricLine(lyr, pos, track.duration));
+    return footer();
+  }
   const S = 640, cx = (W - S) / 2, cy = 200;
   if (art) { c.image(art.gray, art.w, art.h, cx, cy, S, S); c.box(cx - 3, cy - 3, S + 6, S + 6, 3); }
   else { c.rect(cx, cy, S, S, 238); c.box(cx, cy, S, S, 3); c.circle(W / 2, cy + S / 2, 150, 0); c.circle(W / 2, cy + S / 2, 40, 238); c.circle(W / 2, cy + S / 2, 12, 0); }
@@ -235,101 +341,99 @@ export function renderNowPlaying(font, { track, art, tz, now, bat }) {
   tl.forEach((l, i) => c.text(l, M, y + i * (tKey === "b110" ? 112 : 70), tKey));
   y += (tl.length - 1) * (tKey === "b110" ? 112 : 70) + 70;
   c.text(c.wrap(track.artist, "r36", W - 2 * M, 1)[0] || "", M, y, "r36"); y += 50;
-  if (track.album) { c.text(c.wrap(track.album, "r30", W - 2 * M, 1)[0], M, y, "r30", GRAY); y += 44; }
-  const nowSec = now.getTime() / 1000;
-  const status = track.source === "set by hand" && track.at ? `Set ${ago(nowSec - track.at)}`
-    : track.playing === false && track.at ? `Last played ${ago(nowSec - track.at)}` : track.playing === false ? "Paused" : "Playing now";
+  const album = track.album && c.wrap(track.album, "r30", W - 2 * M, 1)[0];
+  if (album) { c.text(album, M, y, "r30", GRAY); y += 44; }
   y += 14; c.text(status, M, y, "b30");
   if (track.recent?.length) {
     y += 36; c.rect(M, y, W - 2 * M, 3); y += 50; c.text("Before this", M, y, "b26");
     for (const r of track.recent) {
       y += 54; if (y > H - 70) break;
-      c.text(c.wrap(`${r.title} · ${r.artist}`, "r30", W - 2 * M - 200, 1)[0], M, y, "r30");
+      c.text(c.wrap([r.title, r.artist].filter(Boolean).join(" · "), "r30", W - 2 * M - 200, 1)[0] || "", M, y, "r30");
       if (r.at) c.text(ago(nowSec - r.at), W - M, y, "r26", GRAY, "right");
       c.rect(M, y + 18, W - 2 * M, 2, LIGHT);
     }
   }
-  c.text(track.source === "sample" ? "Sample track. Connect ListenBrainz or set it from your phone." : `From ${track.source}`, M, H - 34, "r22", GRAY);
-  battery(c, bat);
-  return c;
+  return footer();
 }
 
-// ---------- agents: blob bots with thought bubbles ----------
-export const SAMPLE_AGENTS = {
-  usage: 62,
-  agents: [
-    { name: "Scout", status: "working", thought: "Source 9 of 14. Two disagree…" },
-    { name: "Ledger", status: "working", thought: "KOSPI +3.2%. Redrawing charts." },
-    { name: "Patch", status: "needs you", thought: "Tests pass. Can I merge?" },
-    { name: "Newsie", status: "working", thought: "6 of 8 headlines. Next: AP." },
-    { name: "Pulse", status: "done", thought: "7,412 steps, 6 h 50 m sleep." },
-    { name: "Dozer", status: "idle", thought: "Napping till new mail…" },
-  ],
-};
-// [bot x, bot y, radius, cloud x, cloud y, cloud w, direction the bot looks]
-const SLOTS = [[230, 590, 80, 50, 280, 450, 1], [900, 620, 64, 640, 300, 520, -1], [240, 1010, 74, 420, 760, 470, 1],
-  [1040, 1205, 62, 700, 938, 490, -1], [230, 1445, 66, 50, 1185, 440, 1], [740, 1462, 64, 545, 1205, 390, 1]];
-
-function cloud(c, x, y, w, h, tx, ty) {
-  const r = h * 0.27, n = Math.max(2, Math.round(w / (r * 1.3))), circles = [];
-  for (let i = 0; i <= n; i++) { const cx = x + r * 0.6 + (i * (w - r * 1.2)) / n; circles.push([cx, y + r * 0.55, r], [cx, y + h - r * 0.55, r * 0.95]); }
-  circles.push([x + r * 0.5, y + h / 2, r * 1.05], [x + w - r * 0.5, y + h / 2, r * 1.05]);
-  for (const [a, b, rr] of circles) c.circle(a, b, rr + 5, 0);
-  c.rect(x + r * 0.4 - 5, y + r * 0.4 - 5, w - r * 0.8 + 10, h - r * 0.8 + 10, 0);
-  for (const [a, b, rr] of circles) c.circle(a, b, rr, 255);
-  c.rect(x + r * 0.4, y + r * 0.4, w - r * 0.8, h - r * 0.8, 255);
-  // trailing bubbles toward the bot
-  const bx = x + w / 2, by = y + h, dx = tx - bx, dy = ty - by;
-  c.ring(bx + dx * 0.3, by + 18 + dy * 0.2, 15, 4); c.ring(bx + dx * 0.55, by + 26 + dy * 0.42, 9, 4);
+// ---------- inbox: what needs Jason today, as Instinct sees it ----------
+const dayKey = (ms, tz) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
+function whenLabel(it, now, tz) {
+  if (!it.at) return "";
+  const d = dayKey(it.at, tz), today = dayKey(now.getTime(), tz), tomorrow = dayKey(now.getTime() + 864e5, tz);
+  if (d === today) return it.allDay ? "Today" : timeIn(it.at / 1000, tz);
+  if (d === tomorrow) return "Tomorrow";
+  if (d < today) return "Overdue";
+  return dateIn(new Date(it.at), tz);
 }
 
-function bot(c, cx, cy, r, status, dir) {
-  const idle = status === "idle", sx = idle ? 1.3 : 1, sy = idle ? 0.62 : status === "needs you" ? 1.12 : 1;
-  if (idle) c.roundRect(cx - r * 1.8, cy + r * sy - 6, r * 3.6, 36, 18, 204);
-  c.ellipse(cx, cy + (r * (sy * 1) - r) * 0, r * sx, r * sy, 0);
-  c.ellipse(cx, cy + r * sy + (idle ? 38 : 16), r * 0.8, r * 0.12, 204); // shadow
-  const ex = cx + dir * r * 0.18, ey = cy - r * sy * 0.4, gap = r * 0.32, lw = r * 0.15;
-  if (status === "idle") {
-    for (const k of [-1, 1]) c.line(ex + k * gap - r * 0.11, ey + r * 0.15, ex + k * gap + r * 0.11, ey + r * 0.15, lw, 255);
-    c.text("z", cx + r * 1.35, cy - r * 0.5, "b36"); c.text("z", cx + r * 1.7, cy - r * 0.95, "b26");
-  } else if (status === "done") {
-    for (const k of [-1, 1]) { const x0 = ex + k * gap; c.polyline([[x0 - r * 0.12, ey + r * 0.06], [x0, ey - r * 0.08], [x0 + r * 0.12, ey + r * 0.06]], lw, 255); }
-    c.ring(cx + dir * r * 1.75, cy + r * 0.45, r * 0.55, 6); c.polyline([[cx + dir * r * 1.75 - r * 0.45, cy + r * 0.3], [cx + dir * r * 1.75 + r * 0.45, cy + r * 0.3]], 5, 0);
-  } else {
-    const L = status === "needs you" ? r * 0.2 : r * 0.14;
-    for (const k of [-1, 1]) { const x0 = ex + k * gap, y0 = ey + (k * dir > 0 ? -r * 0.06 : 0); c.line(x0 - dir * L * 0.42, y0 - L, x0 + dir * L * 0.42, y0 + L, lw, 255); }
-    if (status === "needs you") c.text("!", cx - dir * r * 1.45, cy - r * 0.4, "b110");
-    else { // little motion marks
-      c.line(cx - dir * r * 1.25, cy + r * 0.1, cx - dir * r * 1.6, cy + r * 0.1, 5, 153);
-      c.line(cx - dir * r * 1.2, cy + r * 0.4, cx - dir * r * 1.5, cy + r * 0.4, 5, 153);
-    }
-  }
-}
-
-export function renderAgents(font, { data, tz, now, bat }) {
+export function renderInbox(font, { data, tz, now, bat }) {
   const c = new Canvas(W, H, font);
-  header(c, "Agent desk", now, tz);
-  // usage bar
-  const usage = data.usage, bx = M + 110, bw = W - 2 * M - 110 - 300;
-  if (usage != null) {
-    c.text("Usage", M, 212, "b30");
-    c.roundRect(bx, 188, bw, 30, 15, 0); c.roundRect(bx + 4, 192, bw - 8, 22, 11, 255);
-    const f = Math.max(0, Math.min(100, usage)) / 100; if (f > 0.03) c.roundRect(bx + 4, 192, (bw - 8) * f, 22, 11, 85);
-    c.text(`${Math.round(usage)}% left`, W - M, 212, "b30", 0, "right");
+  header(c, "Inbox", now, tz);
+  const nowMs = now.getTime(), items = data?.items;
+  if (!items) {
+    c.text("Waiting for Instinct.", M, 300, "b44");
+    c.text("Instinct fills this page with what needs you today.", M, 360, "r30", GRAY);
+    battery(c, bat); return c;
   }
-  c.rect(0, H - 110, W, 3); c.rect(0, H - 107, W, 107, 238);
-  const agents = (data.agents || []).slice(0, SLOTS.length);
-  agents.forEach((a, i) => {
-    const [x, y, r, kx, ky, kw, dir] = SLOTS[i], kh = 128;
-    cloud(c, kx, ky, kw, kh, x, y - r);
-    const head = `${a.name} · ${a.status}`;
-    c.text(c.wrap(head, "b30", kw - 70, 1)[0], kx + kw / 2, ky + 54, "b30", 0, "center");
-    c.text(c.wrap(a.thought || "", "r26", kw - 70, 1)[0] || "", kx + kw / 2, ky + 94, "r26", 51, "center");
-    bot(c, x, y, r, a.status, dir);
-  });
-  const counts = ["working", "needs you", "done", "idle"].map((s) => [s, agents.filter((a) => a.status === s).length]).filter(([, n]) => n);
-  const note = data.sample ? "sample agents" : data.updated ? `updated ${timeIn(data.updated, tz)}` : "";
-  c.text([counts.map(([s, n]) => `${n} ${s}`).join(" · ") || "No agents", note].filter(Boolean).join("  ·  "), M, H - 34, "r22", 51);
+  // Top half: what needs you. Bottom half: what got done and FYI (Jason, 2026-12-04).
+  const todo = items.filter((x) => x.status !== "done" && x.status !== "fyi");
+  const later = items.filter((x) => x.status === "done" || x.status === "fyi");
+  const MID = 900, colX = M + 250, colW = W - M - colX;
+  c.hits = []; // X boxes the Kindle can tap to clear an item
+
+  const urgent = todo.filter((x) => x.urgent).length;
+  c.text(todo.length ? `Needs you · ${todo.length}` : "Needs you", M, 222, "b36");
+  if (urgent) { const t = `${urgent} urgent`, w = c.measure(t, "b26") + 24; c.rect(W - M - w, 192, w, 40); c.text(t, W - M - 12, 222, "b26", 255, "right"); }
+  let y = 250, shown = 0;
+  if (!todo.length) c.text("Nothing needs you right now.", M, 300, "r36", GRAY);
+  for (const it of todo) {
+    const lines = c.wrap(it.title, "b36", colW, 2);
+    const meta = [it.from, it.note].filter(Boolean).join(" · ");
+    const metaLine = meta ? c.wrap(meta, "r26", colW, 1)[0] : "";
+    const wl = whenLabel(it, now, tz), x0 = M + (it.urgent ? 24 : 0);
+    const hgt = Math.max(24 + lines.length * 46 + (metaLine ? 38 : 0), wl && it.source ? 92 : 0) + 22;
+    if (y + hgt > MID - 50) break;
+    if (it.urgent) c.rect(M, y + 10, 8, hgt - 30, 0);
+    const lw = colX - x0 - 92; // left column, leaving room for the X
+    if (wl) c.text(wl, x0, y + 42, c.fit(wl, wl === "Overdue" ? ["b30", "b26"] : ["b36", "b30", "b26"], lw));
+    if (it.source) c.text(c.wrap(it.source, "r22", lw, 1)[0], x0, y + (wl ? 76 : 42), "r22", GRAY);
+    // a small X between the source and the item: tap it on the Kindle to move the item to Done
+    const bx = colX - 70, by = y + 12, bs = 38;
+    c.box(bx, by, bs, bs, 3); c.line(bx + 10, by + 10, bx + bs - 10, by + bs - 10, 4, 0); c.line(bx + bs - 10, by + 10, bx + 10, by + bs - 10, 4, 0);
+    if (it.id) c.hits.push({ id: it.id, x0: bx - 30, x1: colX - 4, y0: y, y1: y + hgt - 12 });
+    lines.forEach((l, i) => c.text(l, colX, y + 42 + i * 46, "b36"));
+    if (metaLine) c.text(metaLine, colX, y + 42 + lines.length * 46 - 4, "r26", 51);
+    y += hgt; shown++;
+    c.rect(M, y - 12, W - 2 * M, 2, LIGHT);
+  }
+  if (shown < todo.length) c.text(`+ ${todo.length - shown} more`, M, y + 30, "b30", GRAY);
+
+  // bottom half: done (struck through, gray) and FYI, one line each
+  const nDone = later.filter((x) => x.status === "done").length, nFyi = later.length - nDone;
+  c.rect(M, MID, W - 2 * M, 5);
+  c.text([nDone && `Done · ${nDone}`, nFyi && `FYI · ${nFyi}`].filter(Boolean).join("   ") || "Done and FYI", M, MID + 62, "b36");
+  y = MID + 90; shown = 0;
+  if (!later.length) c.text("Nothing yet.", M, MID + 140, "r36", GRAY);
+  const ordered = [...later.filter((x) => x.status === "fyi"), ...later.filter((x) => x.status === "done")];
+  for (const it of ordered) {
+    const done = it.status === "done", hgt = 64;
+    if (y + hgt > H - 76) break;
+    const tag = done ? "Done" : "FYI";
+    c.text(tag, M, y + 34, "b26", done ? GRAY : 0);
+    if (it.source) c.text(c.wrap(it.source, "r22", colX - M - 90, 1)[0], M + 80, y + 34, "r22", GRAY);
+    const txt = c.wrap([it.title, it.note || it.from].filter(Boolean).join(" · "), "r30", colW, 1)[0];
+    c.text(txt, colX, y + 36, "r30", done ? GRAY : 0);
+    if (done) c.rect(colX, y + 24, Math.min(c.measure(c.wrap(it.title, "r30", colW, 1)[0], "r30"), colW), 2, GRAY);
+    y += hgt; shown++;
+    c.rect(M, y - 8, W - 2 * M, 2, LIGHT);
+  }
+  if (shown < ordered.length) c.text(`+ ${ordered.length - shown} more`, M, y + 30, "b26", GRAY);
+
+  const stamp = (t) => (nowMs - t > 24 * 3600e3 ? `not updated since ${dateIn(new Date(t), tz)} ${timeIn(t / 1000, tz)}` : `updated ${timeIn(t / 1000, tz)}`);
+  const stale = data.at && nowMs - data.at > 24 * 3600e3;
+  const foot = [data.at ? `Instinct ${stamp(data.at)}` : "Instinct: nothing yet", data.claudeAt ? `Claude ${stamp(data.claudeAt)}` : ""].filter(Boolean).join(" · ");
+  c.text(foot, M, H - 34, "r22", stale ? 0 : GRAY);
   battery(c, bat);
   return c;
 }

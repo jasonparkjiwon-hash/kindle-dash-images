@@ -5,11 +5,53 @@ import { deflateSync } from "node:zlib"; // Workers: needs the nodejs_compat fla
 // Pixels are kept on the 16 gray levels the e-ink screen can show, which also makes the PNG smaller.
 const Q = new Uint8Array(512); for (let i = 0; i < 512; i++) Q[i] = Math.min(255, Math.round(i / 17) * 17);
 
-export function loadFont(buf) {
+export function loadFont(buf, hangulBuf) {
   const u8 = new Uint8Array(buf);
   const len = new DataView(u8.buffer, u8.byteOffset).getUint32(0, true);
   const meta = JSON.parse(new TextDecoder().decode(u8.subarray(4, 4 + len)));
-  return { fonts: meta.fonts, data: u8.subarray(4 + len) };
+  const font = { fonts: meta.fonts, data: u8.subarray(4 + len) };
+  for (const k in font.fonts) font.fonts[k].bold = k[0] === "b";
+  if (hangulBuf) {
+    const h = new Uint8Array(hangulBuf), hl = new DataView(h.buffer, h.byteOffset).getUint32(0, true);
+    font.hangul = { ...JSON.parse(new TextDecoder().decode(h.subarray(4, 4 + hl))), data: h.subarray(4 + hl) };
+  }
+  return font;
+}
+
+// A Hangul glyph scaled from hangul.bin to this font's size the first time it's needed, then kept.
+// Bold sizes get a wider stroke. Returns [adv, x, y, w, h, off, pixels] or undefined.
+function hangulGlyph(font, f, code) {
+  const H = font.hangul, src = H && H.glyphs[code]; if (!src) return undefined;
+  const s = f.size / H.size, bold = f.bold ? Math.max(1, Math.round(f.size / 30)) : 0; // extra stroke px
+  const [adv, sx, sy, sw, sh, off] = src;
+  const w = Math.max(1, Math.round(sw * s)) + bold, h = Math.max(1, Math.round(sh * s));
+  const at = (x, y) => { // 0-255 alpha from the 4-bit source, 0 outside
+    if (x < 0 || y < 0 || x >= sw || y >= sh) return 0;
+    const i = y * sw + x, b = H.data[off + (i >> 1)];
+    return ((i & 1) ? b & 15 : b >> 4) * 17;
+  };
+  const px = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    // Box filter over the source pixels this output pixel covers (bilinear when enlarging).
+    const fx0 = x / s, fy0 = y / s, fx1 = (x + 1) / s, fy1 = (y + 1) / s;
+    let sum = 0, n = 0;
+    if (s >= 1) { const gx = fx0 + 0.5 / s - 0.5, gy = fy0 + 0.5 / s - 0.5, ix = Math.floor(gx), iy = Math.floor(gy), tx = gx - ix, ty = gy - iy;
+      sum = (at(ix, iy) * (1 - tx) + at(ix + 1, iy) * tx) * (1 - ty) + (at(ix, iy + 1) * (1 - tx) + at(ix + 1, iy + 1) * tx) * ty; n = 1;
+    } else for (let yy = Math.floor(fy0); yy < Math.ceil(fy1); yy++) for (let xx = Math.floor(fx0); xx < Math.ceil(fx1); xx++) { sum += at(xx, yy); n++; }
+    px[y * w + x] = Math.min(255, Math.round(sum / n));
+  }
+  for (let k = 0; k < bold; k++) for (let y = 0; y < h; y++) for (let x = w - 1; x > 0; x--) { const i = y * w + x; if (px[i - 1] > px[i]) px[i] = px[i - 1]; }
+  const g = [adv * s + bold, Math.round(sx * s), Math.round(sy * s), w, h, 0, px];
+  f.glyphs[code] = g;
+  return g;
+}
+const glyphOf = (font, f, code) => f.glyphs[code] || hangulGlyph(font, f, code) || f.glyphs[63];
+// Just the width, without drawing the glyph (measure() runs many times while wrapping).
+function advOf(font, f, code) {
+  const g = f.glyphs[code]; if (g) return g[0];
+  const H = font.hangul, src = H && H.glyphs[code];
+  if (src) return src[0] * f.size / H.size + (f.bold ? Math.max(1, Math.round(f.size / 30)) : 0);
+  return f.glyphs[63] ? f.glyphs[63][0] : 0;
 }
 
 export class Canvas {
@@ -145,7 +187,7 @@ export class Canvas {
 
   measure(str, key) {
     const f = this.font.fonts[key]; let w = 0;
-    for (const ch of String(str)) { const g = f.glyphs[ch.codePointAt(0)] || f.glyphs[63]; w += g ? g[0] : 0; }
+    for (const ch of String(str)) w += advOf(this.font, f, ch.codePointAt(0));
     return w;
   }
 
@@ -157,14 +199,14 @@ export class Canvas {
     let pen = align === "right" ? x - w : align === "center" ? x - w / 2 : x;
     const data = this.font.data, W = this.w, H = this.h, S = this.s, px = this.px;
     for (const ch of str) {
-      const g = f.glyphs[ch.codePointAt(0)] || f.glyphs[63]; if (!g) continue;
-      const [adv, gx, gy, gw, gh, off] = g;
+      const g = glyphOf(this.font, f, ch.codePointAt(0)); if (!g) continue;
+      const [adv, gx, gy, gw, gh, off, own] = g, gd = own || data;
       const ox = Math.round(pen) + gx, oy = Math.round(y) + gy;
       for (let r = 0; r < gh; r++) {
         const yy = oy + r; if (yy < 0 || yy >= H) continue;
         const row = yy * S + 1, src = off + r * gw;
         for (let c = 0; c < gw; c++) {
-          const a = data[src + c]; if (!a) continue;
+          const a = gd[src + c]; if (!a) continue;
           const xx = ox + c; if (xx < 0 || xx >= W) continue;
           const i = row + xx, p = px[i];
           px[i] = Q[p + (((v - p) * a + 127) / 255 | 0)];
@@ -195,7 +237,7 @@ export class Canvas {
 export function clean(str) {
   return String(str ?? "").replace(/[\u2018\u2019\u201a\u2032]/g, "’").replace(/[\u201c\u201d\u201e\u2033]/g, (c) => (c === "\u201c" ? "“" : "”"))
     .replace(/[\u2010-\u2012]/g, "-").replace(/\u2212/g, "-").replace(/[\u00a0\u2000-\u200b\u202f]/g, " ")
-    .normalize("NFC").replace(/[^\x20-\x7e\u00a1-\u00ff·–—‘’“”…•▲▼€₩]/g, "");
+    .normalize("NFC").replace(/[^\x20-\x7e\u00a1-\u00ff·–—‘’“”…•▲▼€₩\u3131-\u318e\uac00-\ud7a3]/g, "");
 }
 function ellipsize(c, str, key, maxW) {
   let s = str;

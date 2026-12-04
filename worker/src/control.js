@@ -33,7 +33,7 @@ label{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
 <details id="set"><summary>Settings</summary>
   <label for="key">Key</label><div class="row"><input id="key" type="password" placeholder="SHOW_KEY" autocomplete="current-password"><button class="btn" id="savekey">Save</button></div>
   <p class="hint">Saved in this browser only.</p>
-  <label for="tz">Clock time zone</label><div class="row"><input id="tz" placeholder="Asia/Seoul"><button class="btn" id="settz">Set</button></div>
+  <label for="tz">Clock time zone</label><div class="row"><input id="tz" placeholder="Africa/Juba"><button class="btn" id="settz">Set</button></div>
   <label for="tt">Now playing (when Last.fm isn't connected)</label>
   <div class="row"><input id="tt" placeholder="Title"><input id="ta" placeholder="Artist"></div>
   <div class="row" style="margin-top:8px"><input id="tb" placeholder="Album (optional)"><button class="btn" id="settrack">Set</button></div>
