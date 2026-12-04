@@ -45,6 +45,18 @@ wifi_ssh() {
   log "Wi-Fi SSH started on port $PORT"
 }
 
+net_fix() {
+  # Switching Jobman's SSH to USB can leave Wi-Fi connected but with no default route, so nothing
+  # resolves. Put the route back through the Wi-Fi router (the gateway the Kindle's own routes use).
+  ip route 2>/dev/null | grep -q '^default' && return 0
+  ip -4 addr show wlan0 2>/dev/null | grep -q 'inet ' || { lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null; return 0; }
+  GW=$(ip route 2>/dev/null | sed -n 's/.* via \([0-9.]*\) dev wlan0.*/\1/p' | head -n 1)
+  [ -z "$GW" ] && GW=$(sed -n 's/^nameserver \([0-9.]*\).*/\1/p' /etc/resolv.conf 2>/dev/null | head -n 1)
+  [ -n "$GW" ] || return 0
+  route add default gw "$GW" dev wlan0 2>/dev/null || ip route add default via "$GW" dev wlan0 2>/dev/null
+  log "no default route; added one via $GW on Wi-Fi"
+}
+
 battery() {  # sets BAT (0-100) and CHG (0/1); empty if unknown
   BAT=$(cat /sys/class/power_supply/*/capacity 2>/dev/null | grep -m1 '^[0-9]')
   [ -z "$BAT" ] && BAT=$(lipc-get-prop com.lab126.powerd battLevel 2>/dev/null)
@@ -159,6 +171,7 @@ run() {
   [ -f "$D/tailscale/enabled" ] && sh "$D/tailscale.sh" start >/dev/null 2>&1 &  # Tailscale, if set up
   n=0
   while ! stopped; do
+    net_fix
     if fetch; then
       new=$(md5sum "$C/new" | cut -d' ' -f1)
       if [ "$new" != "$(cat "$C/shown" 2>/dev/null)" ]; then
