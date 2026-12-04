@@ -99,6 +99,8 @@ dns_first() {
 
 cget() {  # curl that prints the HTTP status ("000" if it couldn't connect); curl's error goes to $C/err
   set -- -sSL --connect-timeout 15 --max-time 30 -w '%{http_code}' "$@"
+  # Only the Worker is fetched, and it can ask for the key before showing a page (the Inbox is private).
+  [ -n "$SHOW_KEY" ] && set -- -H "Authorization: Bearer $SHOW_KEY" "$@"
   # cget runs in $( ), so "stop checking certificates" is kept in a file ($C/nocert, cleared at start).
   if [ -s "$CACERT" ] && [ ! -f "$C/nocert" ]; then set -- --cacert "$CACERT" "$@"
   else [ -f "$C/nocert" ] || { log "no $CACERT (rerun the installer); not checking certificates"; touch "$C/nocert"; }; set -- -k "$@"; fi
@@ -244,7 +246,7 @@ case "$1" in
   tap)  # tap X Y (screen pixels): the Worker presses what's there; redraw at once if it changed
     [ -n "$SHOW_KEY" ] || exit 1
     mkdir -p "$C"; code=$(cget -o "$C/tap.json" "$(base)/tap?x=$2&y=$3&key=$SHOW_KEY")
-    if [ "$code" = 200 ] && grep -q '"changed": true' "$C/tap.json"; then
+    if [ "$code" = 200 ] && grep -q '"changed": *true' "$C/tap.json"; then
       sed -n 's/.*"showing": "\([^"]*\)".*/\1/p' "$C/tap.json" > "$C/page"; touch "$NOW"
     fi ;;
   disable) touch "$D/disabled"; sh "$D/kdash" stop; echo "won't start on boot (enable to undo)" ;;
