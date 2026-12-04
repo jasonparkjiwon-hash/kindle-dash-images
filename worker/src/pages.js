@@ -215,30 +215,27 @@ export function renderNews(font, { items, tz, now, feeds, footer, bat }) {
   header(c, "Headlines", now, tz);
   if (!items.length) { c.text("No headlines right now.", M, 300, "b44"); c.text("The news feeds didn't answer; trying again soon.", M, 360, "r30", GRAY); battery(c, bat); return c; }
   const nowSec = now.getTime() / 1000, [top, ...rest] = items;
-  // lead story: topic (from Instinct), then the source tag and age
+  // One small line over each story: TOPIC · Source · age. Headlines run the full width so ten fit.
+  const meta = (it, y, key) => {
+    let x = M;
+    if (it.topic) x += c.text(it.topic.toUpperCase(), x, y, key === "r26" ? "b26" : "r22", 0);
+    const rest = [it.source, it.at ? ago(nowSec - it.at / 1000) : ""].filter(Boolean).join(" · ");
+    c.text((it.topic ? " · " : "") + rest, x, y, key, GRAY);
+  };
   let y = 205;
-  if (top.topic) { c.text(top.topic.toUpperCase(), M, y + 26, "b26", GRAY); y += 46; }
-  const tagW = c.measure(top.source, "b26") + 24;
-  c.rect(M, y, tagW, 40); c.text(top.source, M + 12, y + 30, "b26", 255);
-  if (top.at) c.text(ago(nowSec - top.at / 1000), M + tagW + 16, y + 30, "r26", GRAY);
-  y += 110;
-  for (const line of c.wrap(top.title, "b64", W - 2 * M, top.topic ? 2 : 3)) { c.text(line, M, y, "b64"); y += 74; }
-  y += 6; c.rect(M, y - 30, W - 2 * M, 4);
-  // the rest, as rows: topic, source and age on the left, headline on the right
-  const colX = M + 200, colW = W - M - colX;
-  for (const it of rest) {
-    const lines = c.wrap(it.title, "b36", colW, 2);
-    const topic = it.topic ? c.wrap(it.topic.toUpperCase(), "r22", colX - M - 20, 1)[0] : "";
-    const src = c.wrap(it.source, "b26", colX - M - 20, 2); // long outlet names ("Foreign Affairs") take two lines
-    const left = (topic ? 28 : 0) + src.length * 30 + (it.at ? 32 : 0);
-    const hgt = 30 + Math.max(lines.length * 46, left + 6) + 26;
-    if (y + hgt > H - 80) break;
-    let ly = y + 36;
-    if (topic) { c.text(topic, M, ly - 6, "r22", GRAY); ly += 28; }
-    src.forEach((l, i) => c.text(l, M, ly + i * 30, "b26", 51));
-    if (it.at) c.text(ago(nowSec - it.at / 1000), M, ly + (src.length - 1) * 30 + 32, "r22", GRAY);
-    lines.forEach((l, i) => c.text(l, colX, y + 38 + i * 46, "b36"));
-    y += hgt; c.rect(M, y - 14, W - 2 * M, 2, LIGHT);
+  meta(top, y + 26, "r26"); y += 96;
+  for (const line of c.wrap(top.title, "b44", W - 2 * M, 2)) { c.text(line, M, y, "b44"); y += 54; }
+  c.rect(M, y - 22, W - 2 * M, 4); y += 4;
+  // Spread spare room between the first nine rows (up to 14 px each), so ten stories always come first.
+  const rows = rest.slice(0, 9).map((it) => ({ it, lines: c.wrap(it.title, "b30", W - 2 * M, 2) }));
+  const need = rows.reduce((t, r) => t + 52 + r.lines.length * 38, 0);
+  const pad = rows.length ? Math.max(0, Math.min(14, Math.floor((H - 70 - y - need) / rows.length))) : 0;
+  for (const { it, lines } of rows) {
+    const hgt = 32 + lines.length * 38 + 20 + pad;
+    if (y + hgt > H - 70) break;
+    meta(it, y + 22 + pad / 2, "r22");
+    lines.forEach((l, i) => c.text(l, M, y + 60 + pad / 2 + i * 38, "b30"));
+    y += hgt; c.rect(M, y - 6, W - 2 * M, 2, LIGHT);
   }
   c.text(footer || `${feeds} · refreshes every 10 min`, M, H - 34, "r22", GRAY);
   battery(c, bat);

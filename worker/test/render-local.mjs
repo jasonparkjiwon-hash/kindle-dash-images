@@ -76,5 +76,10 @@ const radar = [
   ["FT", "Samsung wins HBM4 qualification for Nvidia’s next accelerator"],
   ["Foreign Affairs", "The new geopolitics of undersea cables"],
   ["Quanta", "A decades-old conjecture about prime gaps falls"],
-].map(([source, title], i) => ({ source, title, topic: ["AI", "Korea", "Markets", "Geopolitics", "Science"][i], at: Date.now() - (i + 1) * 900e3 }));
+  ["Bloomberg", "Treasury yields climb as traders pare bets on a January rate cut after strong payrolls"],
+  ["Stratechery", "The economics of inference are changing faster than the hyperscalers' capex plans"],
+  ["Yonhap", "SK하이닉스, 4분기 HBM 출하량 사상 최대 전망"],
+  ["War on the Rocks", "What the Red Sea campaign taught navies about cheap drones and expensive missiles"],
+  ["Science", "A new malaria vaccine cuts infections by three quarters in a large trial in Burkina Faso"],
+].map(([source, title], i) => ({ source, title, topic: ["AI", "Korea", "Markets", "Geopolitics", "Science", "Markets", "AI", "Korea", "Geopolitics", "Science"][i], at: Date.now() - (i + 1) * 900e3 }));
 await out("news-instinct", () => renderNews(font, { items: radar, tz, now, footer: "Instinct news radar · updated 14:02", bat }));
