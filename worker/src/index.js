@@ -6,6 +6,7 @@
 //   GET /show?page=<name>&key=<SHOW_KEY>   switch the Kindle's page; page=next / page=prev step through
 //                              the four main pages (the Kindle's swipe uses this). &tz=Area/City sets the clock.
 //   GET|POST /nowplaying?key=…&title=…&artist=…&album=…   set the track by hand (when Last.fm isn't set up)
+//   GET /spotify/login?key=…  sign in to Spotify once, for live Now playing (needs SPOTIFY_CLIENT_ID/SECRET)
 //   POST /agents?key=…  body {"usage":62,"agents":[{"name","status","thought"}]}   update the agent desk
 //   POST /instinct?key=<INSTINCT_KEY>  body {"stocks":[…],"headlines":[…]}   Instinct sets the Markets tiles and
 //                              the News headlines (see instinct.js). GET /instinct.json shows what it sent.
@@ -23,6 +24,7 @@ import { TICKERS, tickerById, quote, daily, timeIn } from "./data.js";
 import { headlines, nowPlaying, cover, DEFAULT_FEEDS } from "./feeds.js";
 import { controlPage } from "./control.js";
 import { parseFeed, applyFeed, freshHeadlines, instinctForm } from "./instinct.js";
+import { spotifyReady, loginUrl, finishLogin, spotifyNow } from "./spotify.js";
 
 const font = loadFont(fontBin, hangulBin);
 // The four main pages, in swipe order. Charts and repo images still work by name, just not in the picker.
@@ -79,6 +81,8 @@ export class Dash extends DurableObject {
       if (path === "/agents") return await this.setAgents(url, request);
       if (path === "/instinct") return await this.setInstinct(url, request);
       if (path === "/instinct.json") return json(this.state.instinct || {});
+      if (path === "/spotify/login") return await this.spotifyLogin(url, request);
+      if (path === "/spotify/callback") return await this.spotifyCallback(url);
       if (path === "/pages") return json({ showing: this.state.page, tz: this.state.tz, pages: PAGES, battery: this.bat || null, ip: this.kindleIp || null, lastSeen: this.lastSeen || null });
       if (path === "/") return new Response(controlPage(), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
       return text("not found", 404);
@@ -146,6 +150,21 @@ export class Dash extends DurableObject {
     return json({ ok: true, track: this.state.track || null });
   }
 
+  async spotifyLogin(url, request) {
+    const denied = this.authError(url, request); if (denied) return denied;
+    if (!spotifyReady(this.env)) return text("Add SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET as repo secrets and redeploy first.", 503);
+    this.spotifyState = crypto.randomUUID();
+    return Response.redirect(loginUrl(this.env, url, this.spotifyState), 302);
+  }
+
+  async spotifyCallback(url) {
+    if (!this.spotifyState || url.searchParams.get("state") !== this.spotifyState) return text("This sign-in link expired. Open /spotify/login?key=… again.", 400);
+    this.spotifyState = null;
+    if (url.searchParams.get("error")) return text(`Spotify said: ${url.searchParams.get("error")}`, 400);
+    await finishLogin(this.env, url, this.ctx.storage);
+    return text("Spotify connected. Now playing will follow it within about 15 seconds.");
+  }
+
   async setAgents(url, request) {
     const denied = this.authError(url, request); if (denied) return denied;
     let d;
@@ -195,7 +214,10 @@ export class Dash extends DurableObject {
       key = JSON.stringify([page, tz, minute, batKey, footer, items.map((i) => [i.source, i.title])]);
       draw = () => renderNews(font, { items, tz, now, footer, bat });
     } else if (page === "nowplaying") {
-      const track = await nowPlaying(this.env, this.state.track);
+      // A track set by hand in the last 30 minutes wins, then Spotify itself, then ListenBrainz / Last.fm.
+      const hand = this.state.track?.title && Date.now() / 1000 - (this.state.track.at || 0) < 1800;
+      const sp = hand ? null : await spotifyNow(this.env, this.ctx.storage).catch((e) => { console.error(e.message); return null; });
+      const track = sp || await nowPlaying(this.env, this.state.track);
       const art = await cover(track);
       key = JSON.stringify([page, tz, minute, batKey, track, !!art]);
       draw = () => renderNowPlaying(font, { track, art, tz, now, bat });
