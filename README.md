@@ -33,6 +33,8 @@ Price data: Yahoo Finance. Snapshot only; not investment advice.
 | `/nowplaying?key=…&title=…&artist=…&album=…` | Set the track by hand (GET or POST JSON), e.g. from an iPhone Shortcut. `clear=1` goes back to Last.fm or the sample. |
 | `/instinct?key=…` (POST JSON) | Instinct's feed: `stocks`, `headlines` and `inbox` (see `worker/src/instinct.js`). `/instinct.json?key=…` shows what is stored. Claude adds its own Inbox items in `data/inbox-claude.json` (same item shape, public: no secrets). |
 | `/page/<name>.png` | Preview any page without switching. |
+
+Once `SHOW_KEY` is set, the images, and the Kindle's battery and address in `/pages`, need the key (`?key=` or an `Authorization: Bearer` header), because the Inbox comes from email and calendar. The Kindle sends its `SHOW_KEY` with every request; the phone page adds the key you saved.
 | `/pages` | The pages, what's showing and the Kindle's last battery reading. |
 
 The four pages, in swipe order:

@@ -92,7 +92,7 @@ jobs:
           URL=$(grep -o 'https://[a-z0-9.-]*workers\.dev' /tmp/deploy.log | head -n 1)
           [ -n "$URL" ] || { echo "::warning::Couldn't find the workers.dev URL in the deploy log"; exit 0; }
           for i in 1 2 3 4 5 6; do
-            curl -sf -o /tmp/k.png "$URL/kindle.png" && break; sleep 5
+            curl -sf -o /tmp/k.png -H "Authorization: Bearer $SHOW_KEY" "$URL/kindle.png" && break; sleep 5
           done
           file /tmp/k.png
           curl -s "$URL/pages" | head -n 3
