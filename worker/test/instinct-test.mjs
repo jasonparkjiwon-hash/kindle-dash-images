@@ -28,7 +28,8 @@ assert.ok(freshHeadlines(s, t + 23 * 3600e3)); assert.equal(freshHeadlines(s, t 
 s = applyFeed(s, parseFeed({ clear: "stocks" }), t);
 assert.equal(s.stocks, undefined); assert.equal(s.headlines.length, 1);
 const ib = parseFeed({ inbox: ["Call mom", { subject: "Lease", from: "Agent", due: "2026-12-05T09:00:00+09:00", priority: "high" }, { title: "" }] });
-assert.equal(ib.inbox.length, 2); assert.equal(ib.inbox[1].title, "Lease"); assert.equal(ib.inbox[1].urgent, true);
+assert.equal(ib.inbox.length, 2); assert.equal(ib.inbox[0].status, "todo");
+assert.deepEqual(parseFeed({ inbox: [{ title: "a", status: "Done" }, { title: "b", status: "fyi" }, { title: "c", status: "x" }] }).inbox.map((x) => x.status), ["done", "fyi", "todo"]); assert.equal(ib.inbox[1].title, "Lease"); assert.equal(ib.inbox[1].urgent, true);
 assert.equal(ib.inbox[1].at, Date.parse("2026-12-05T00:00:00Z")); assert.equal(ib.inbox[0].at, 0);
 s = applyFeed(s, ib, t);
 assert.equal(s.inbox.length, 2); assert.equal(s.headlines.length, 1, "an inbox update keeps the headlines");
