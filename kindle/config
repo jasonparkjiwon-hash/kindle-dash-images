@@ -1,0 +1,8 @@
+# kdash settings. Edit, then: sh /mnt/us/kindledash/kdash stop && sh /mnt/us/kindledash/kdash start
+BASE_URL=https://raw.githubusercontent.com/jasonparkjiwon-hash/kindle-dash-images/main
+PAGES="charts/KS11.png charts/000660_KS.png charts/IXIC.png charts/GSPC.png samples/news.png samples/nowplaying.png"
+INTERVAL=60      # seconds per page
+FULL_EVERY=10    # full flashing refresh every N pages, to clear ghosting
+WIFI_SSH=1       # restart Jobman's Wi-Fi SSH at boot and if it dies
+STOP_GUI=0       # 1 = stop the Kindle home screen so it can't draw over the image
+BOOT_DELAY=45    # seconds to wait after boot for Wi-Fi

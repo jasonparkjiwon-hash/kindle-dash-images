@@ -20,3 +20,15 @@ Price data: Yahoo Finance. Snapshot only; not investment advice.
 ## Samples
 
 `samples/` holds static layout mockups (`dashboard.png`, `news.png`, `nowplaying.png`). The workflow doesn't redraw them, but keeps them on every run.
+
+## Run it on the Kindle with no computer
+
+`kindle/` holds a small script that runs on the Kindle itself. It downloads the pages from this repo, shows them one after another with `eips`, keeps the Kindle awake, falls back to the last good copy when Wi-Fi drops, and starts again after a reboot (an upstart job in `/etc/upstart/kindledash.conf`). It also restarts Jobman's Wi-Fi SSH at boot.
+
+Install over SSH (from a phone app such as Termius is fine):
+
+```
+curl -fsSL https://raw.githubusercontent.com/jasonparkjiwon-hash/kindle-dash-images/main/kindle/install.sh | sh
+```
+
+Control it with `sh /mnt/us/kindledash/kdash start|stop|status|disable|enable|uninstall`. Settings (pages, seconds per page, full-refresh rate) are in `/mnt/us/kindledash/config`. To stop it without SSH, plug the Kindle in as a USB drive and add an empty file named `disabled` in the `kindledash` folder.
