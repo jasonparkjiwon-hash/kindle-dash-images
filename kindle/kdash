@@ -88,6 +88,10 @@ fetch() {  # returns 0 with a downloaded image in $C/new, 1 if unchanged or fail
     [ -s "$C/etag" ] && [ -s "$IMG" ] && set -- -H "If-None-Match: $(cat "$C/etag")"
     case $URL in *\?*) q='&' ;; *) q='?' ;; esac
     battery; q="${q}bat=$BAT&chg=$CHG&"  # the Worker draws the battery level in a corner
+    # Wi-Fi address, so the phone page can show where to SSH when the router hands out a new one.
+    IP=$(ip -4 addr show wlan0 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -n 1)
+    [ -z "$IP" ] && IP=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p' | head -n 1)
+    [ -n "$IP" ] && q="${q}ip=$IP&"
     code=$(cget -o "$C/new" -D "$C/hdr" "$@" "$URL${q}t=$(date +%s)")
     # If HTTPS can't connect at all (very old TLS on the Kindle), try plain HTTP; the image isn't secret.
     if [ "$code" = 000 ] && [ "${URL#https://}" != "$URL" ]; then

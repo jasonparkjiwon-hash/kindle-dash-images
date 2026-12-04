@@ -60,6 +60,9 @@ export class Dash extends DurableObject {
       if (path === "/kindle.png" || path === "/current.png") {
         const bat = url.searchParams.get("bat");
         if (bat != null && bat !== "" && !isNaN(+bat)) this.bat = { level: +bat, charging: url.searchParams.get("chg") === "1", t: Date.now() };
+        const ip = url.searchParams.get("ip");
+        if (ip && /^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) this.kindleIp = ip;
+        this.lastSeen = Date.now();
         return await this.image(this.state.page, request);
       }
       const m = path.match(/^\/page\/(.+)\.png$/);
@@ -70,7 +73,7 @@ export class Dash extends DurableObject {
       if (path === "/show") return await this.show(url, request);
       if (path === "/nowplaying") return await this.setTrack(url, request);
       if (path === "/agents") return await this.setAgents(url, request);
-      if (path === "/pages") return json({ showing: this.state.page, tz: this.state.tz, pages: PAGES, battery: this.bat || null });
+      if (path === "/pages") return json({ showing: this.state.page, tz: this.state.tz, pages: PAGES, battery: this.bat || null, ip: this.kindleIp || null, lastSeen: this.lastSeen || null });
       if (path === "/") return new Response(controlPage(), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
       return text("not found", 404);
     } catch (e) {

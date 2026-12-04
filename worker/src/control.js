@@ -52,7 +52,9 @@ async function load(first){
       b.innerHTML='<img alt="" loading="lazy" src="/page/'+p.name+'.png?t='+Date.now()+'"><div class="t"><b></b><span></span></div>';
       b.querySelector('b').textContent=p.label;b.querySelector('span').textContent=p.sub;b.onclick=()=>pick(b,p);g.append(b)}}
   document.querySelectorAll('.card').forEach(c=>c.classList.toggle('on',c.dataset.name===showing));
-  $('#bat').textContent=r.battery?('Kindle '+(r.battery.charging?'charging, ':'')+Math.round(r.battery.level)+'%'):'';
+  const bits=[];if(r.battery)bits.push((r.battery.charging?'charging ':'')+Math.round(r.battery.level)+'%');if(r.ip)bits.push(r.ip);
+  if(r.lastSeen&&Date.now()-r.lastSeen>120000)bits.push('last seen '+Math.round((Date.now()-r.lastSeen)/60000)+' min ago');
+  $('#bat').textContent=bits.length?'Kindle '+bits.join(' · '):'';
 }
 async function call(path,q){
   if(!key){$('#set').open=true;msg('Enter your key in Settings first.');return null}
