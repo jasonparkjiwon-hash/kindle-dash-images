@@ -12,6 +12,8 @@ get "$REPO/kindle/kdash" "$D/kdash"
 # Keep an existing config, but replace the old rotating-pages one (it had PAGES=).
 if [ -f "$D/config" ] && grep -q '^PAGES=' "$D/config"; then mv -f "$D/config" "$D/config.old"; echo "Old rotation config saved as $D/config.old"; fi
 [ -f "$D/config" ] || get "$REPO/kindle/config" "$D/config"
+# The old default STOP_GUI=0 left the home screen taking every touch, so swipes never arrived. Move it to auto.
+grep -q "^STOP_GUI=0 *# 1 = stop the Kindle home screen" "$D/config" && sed -i "s|^STOP_GUI=0 .*|STOP_GUI=auto    # auto = stop the Kindle home screen while swipe is on; 1 = always; 0 = never|" "$D/config"
 get "$REPO/kindle/kindledash.conf" "$D/kindledash.conf"
 get "$REPO/kindle/swipe.lua" "$D/swipe.lua"
 get "$REPO/kindle/tailscale.sh" "$D/tailscale.sh"
