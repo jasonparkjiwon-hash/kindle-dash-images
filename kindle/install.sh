@@ -33,7 +33,10 @@ cp -f "$D/kindledash.conf" /etc/upstart/kindledash.conf
 mntroot ro
 sh "$D/kdash" stop >/dev/null 2>&1 || true
 sh "$D/kdash" start
-[ -n "$KDASH_URL" ] && echo "Installed. The Kindle now shows $KDASH_URL and redraws when it changes." || echo "Installed. The Kindle now shows current.png from the repo and redraws when it changes."
+# Report what the config (kept from before, or just updated) points at.
+U=$(sed -n 's/^URL=\([^ #]*\).*/\1/p' "$D/config" | tail -n 1)
+[ -n "$U" ] && echo "Installed. The Kindle now shows $U and redraws when it changes." || echo "Installed. The Kindle now shows current.png from the repo and redraws when it changes."
+grep -q '^SHOW_KEY=[^ #]' "$D/config" && echo "Swipe is on (SHOW_KEY is set)." || { [ -n "$U" ] && echo "Swipe is off until SHOW_KEY= is set in $D/config (or rerun with KDASH_KEY=)."; }
 echo "Stop:    sh $D/kdash stop"
 echo "Status:  sh $D/kdash status"
 echo "Redraw:  sh $D/kdash redraw"
