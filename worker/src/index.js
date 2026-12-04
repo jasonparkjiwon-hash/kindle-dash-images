@@ -10,7 +10,7 @@
 //                              (1D/1W/1M/6M/1Y) or a stock (opens its chart); on a chart, back to Markets
 //   GET /spotify/login?key=…  sign in to Spotify once, for live Now playing (needs SPOTIFY_CLIENT_ID/SECRET)
 //   POST /instinct?key=<INSTINCT_KEY>  body {"stocks":[…],"headlines":[…],"inbox":[…]}   Instinct sets the Markets
-//                              tiles, the News headlines and the Inbox (see instinct.js). GET /instinct.json shows what it sent.
+//                              tiles, the News headlines and the Inbox (see instinct.js). GET /instinct.json?key=… shows what it sent.
 //   GET /pages                 JSON: pages and what is showing now
 //   GET /                      a small phone-friendly control page
 //
@@ -22,7 +22,7 @@ import hangulBin from "./hangul.bin";
 import { loadFont } from "./canvas.js";
 import { homeHit, HOME_RANGES, lyricLine, lyricSection, renderHome, renderChart, renderMessage, renderNews, renderNowPlaying, renderInbox } from "./pages.js";
 import { TICKERS, tickerById, quote, daily, timeIn } from "./data.js";
-import { headlines, nowPlaying, cover, lyrics, DEFAULT_FEEDS } from "./feeds.js";
+import { claudeInbox, headlines, nowPlaying, cover, lyrics, DEFAULT_FEEDS } from "./feeds.js";
 import { controlPage } from "./control.js";
 import { parseFeed, applyFeed, freshHeadlines, instinctForm } from "./instinct.js";
 import { spotifyReady, loginUrl, finishLogin, spotifyNow } from "./spotify.js";
@@ -84,7 +84,7 @@ export class Dash extends DurableObject {
       if (path === "/show") return await this.show(url, request);
       if (path === "/nowplaying") return await this.setTrack(url, request);
       if (path === "/instinct") return await this.setInstinct(url, request);
-      if (path === "/instinct.json") return json(this.state.instinct || {});
+      if (path === "/instinct.json") { const denied = this.authError(url, request, this.env.INSTINCT_KEY); return denied || json(this.state.instinct || {}); } // holds inbox items: key needed
       if (path === "/tap") return await this.tap(url, request);
       if (path === "/spotify/login") return await this.spotifyLogin(url, request);
       if (path === "/spotify/callback") return await this.spotifyCallback(url);
@@ -240,7 +240,11 @@ export class Dash extends DurableObject {
       key = JSON.stringify([page, tz, minute, batKey, shown, !!art, lyr ? [lyr.lines.length, lyricSection(font, lyr, lyricLine(lyr, pos, track.duration))] : null]);
       draw = () => renderNowPlaying(font, { track, art, tz, now, bat, lyr, pos });
     } else if (page === "agents") {
-      const data = inst.inbox ? { items: inst.inbox, at: inst.inboxAt } : null;
+      // Instinct's items first, then Claude's (data/inbox-claude.json in the repo, source "Claude").
+      const cl = await claudeInbox(this.env);
+      let mine = [];
+      try { mine = cl.inbox.length ? parseFeed({ inbox: cl.inbox }).inbox.map((x) => ({ ...x, source: x.source || "Claude" })) : []; } catch (e) { console.error(e.message); }
+      const data = inst.inbox || mine.length ? { items: [...(inst.inbox || []), ...mine], at: inst.inboxAt || 0, claudeAt: mine.length ? cl.updated : 0 } : null;
       key = JSON.stringify([page, tz, minute, batKey, data]);
       draw = () => renderInbox(font, { data, tz, now, bat });
     } else {
