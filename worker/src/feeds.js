@@ -50,7 +50,27 @@ export async function headlines(env, n = 9) {
 // ---------- now playing ----------
 export const SAMPLE_TRACK = { title: "LVL", artist: "A$AP Rocky", album: "LONG.LIVE.A$AP", playing: true, source: "sample" };
 
+// ListenBrainz: free, no API key, and it can import Spotify listens (Settings > Connect services).
+async function listenBrainz(user) {
+  return cached("listenbrainz", 30, async () => {
+    const base = `https://api.listenbrainz.org/1/user/${encodeURIComponent(user)}`;
+    const get = async (p) => { const r = await fetch(base + p, { headers: { "User-Agent": UA } }); if (!r.ok) throw new Error(`ListenBrainz HTTP ${r.status}`); return r.json(); };
+    const [now, recent] = await Promise.all([get("/playing-now"), get("/listens?count=4")]);
+    const t = (l) => { const m = l.track_metadata || {}; return { title: m.track_name, artist: m.artist_name || "", album: m.release_name || "", at: l.listened_at || 0 }; };
+    const playing = now?.payload?.listens?.[0], past = (recent?.payload?.listens || []).map(t);
+    if (playing) return { ...t(playing), playing: true, recent: past.slice(0, 3), source: "ListenBrainz" };
+    if (!past.length) throw new Error("no listens");
+    const [last, ...rest] = past;
+    return { ...last, playing: false, recent: rest.slice(0, 3), source: "ListenBrainz" };
+  });
+}
+
 export async function nowPlaying(env, stored) {
+  // A track set by hand in the last 30 minutes wins; after that the live source takes over again.
+  if (stored?.title && Date.now() / 1000 - (stored.at || 0) < 1800) return { ...stored, source: "set by hand" };
+  if (env.LISTENBRAINZ_USER) {
+    try { return await listenBrainz(env.LISTENBRAINZ_USER); } catch (e) { /* fall through */ }
+  }
   if (env.LASTFM_USER && env.LASTFM_KEY) {
     try {
       return await cached("lastfm", 30, async () => {
