@@ -37,9 +37,14 @@ wifi_ssh() {
   log "Wi-Fi SSH started on port $PORT"
 }
 
-cget() {  # curl that prints the HTTP status; retries without cert checks if the Kindle's CA bundle is too old
-  code=$(curl -sL --max-time 30 -w '%{http_code}' "$@" 2>/dev/null); rc=$?
-  case $rc in 35|51|58|60|77) code=$(curl -sLk --max-time 30 -w '%{http_code}' "$@" 2>/dev/null) ;; esac
+cget() {  # curl that prints the HTTP status. On any curl error it retries without cert checks
+  # (old Kindle CA bundle) and over HTTP/1.1 (old curl builds can choke on HTTP/2). Error -> $C/err.
+  code=$(curl -sSL --max-time 30 -w '%{http_code}' "$@" 2>"$C/err"); rc=$?
+  if [ $rc -ne 0 ]; then
+    code=$(curl -sSLk --http1.1 --max-time 30 -w '%{http_code}' "$@" 2>>"$C/err"); rc=$?
+    [ $rc -eq 2 ] && { code=$(curl -sSLk --max-time 30 -w '%{http_code}' "$@" 2>>"$C/err"); rc=$?; }  # curl without --http1.1
+  fi
+  echo "$rc" > "$C/rc"
   echo "$code"
 }
 
@@ -51,6 +56,11 @@ fetch() {  # returns 0 with a downloaded image in $C/new, 1 if unchanged or fail
     [ -s "$C/etag" ] && [ -s "$IMG" ] && set -- -H "If-None-Match: $(cat "$C/etag")"
     case $URL in *\?*) q='&' ;; *) q='?' ;; esac
     code=$(cget -o "$C/new" -D "$C/hdr" "$@" "$URL${q}t=$(date +%s)")
+    # If HTTPS can't connect at all (very old TLS on the Kindle), try plain HTTP; the image isn't secret.
+    if [ "$code" = 000 ] && [ "${URL#https://}" != "$URL" ]; then
+      [ -z "$HTTP_LOGGED" ] && log "HTTPS failed (curl $(cat "$C/rc"): $(tail -n 1 "$C/err" | cut -c1-120)), trying plain HTTP"; HTTP_LOGGED=1
+      code=$(cget -o "$C/new" -D "$C/hdr" "$@" "http://${URL#https://}${q}t=$(date +%s)")
+    fi
     case $code in
       200) tr -d '\r' < "$C/hdr" | sed -n 's/^[Ee][Tt][Aa][Gg]: *//p' | tail -n 1 > "$C/etag" ;;
       304) return 1 ;;
@@ -71,7 +81,7 @@ fetch() {  # returns 0 with a downloaded image in $C/new, 1 if unchanged or fail
     esac
   fi
   [ "$code" = 200 ] && [ -s "$C/new" ] && { LIMIT_LOGGED=; return 0; }
-  rm -f "$C/new"; log "fetch failed (HTTP ${code:-none}), keeping the last image"
+  rm -f "$C/new"; log "fetch failed (HTTP ${code:-none}, curl $(cat "$C/rc" 2>/dev/null): $(tail -n 1 "$C/err" 2>/dev/null | cut -c1-120)), keeping the last image"
   lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null
   return 1
 }
