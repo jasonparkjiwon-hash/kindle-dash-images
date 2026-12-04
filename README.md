@@ -21,6 +21,36 @@ Price data: Yahoo Finance. Snapshot only; not investment advice.
 
 `samples/` holds static layout mockups (`dashboard.png`, `news.png`, `nowplaying.png`, `agents.png`). The workflow doesn't redraw them, but keeps them on every run.
 
+## Live pages from a Cloudflare Worker
+
+`worker/` is a free Cloudflare Worker that draws the Kindle's image when it's asked for, so the clock and quotes are live instead of waiting for the 30-minute chart job. It lives at `https://kindle-dash.<your-subdomain>.workers.dev`:
+
+| Link | What it does |
+| --- | --- |
+| `/kindle.png` | The image the Kindle shows. Answers `304 Not Modified` when nothing changed, so the Kindle skips the redraw. |
+| `/` | A phone page to switch what the Kindle shows and set the clock's time zone. |
+| `/show?page=<name>&key=<SHOW_KEY>` | Switch from a script or shortcut. Add `&tz=Asia/Seoul` (any IANA zone) to change the clock. |
+| `/page/<name>.png` | Preview any page without switching. |
+| `/pages` | List of pages and what's showing. |
+
+Pages: `home` (big clock, date, and the four quotes with today's line), `KS11`, `000660_KS`, `IXIC`, `GSPC` (live candlestick charts), and the samples `news`, `nowplaying`, `agents`, `dashboard`. Any `charts/…png` or `samples/…png` path in this repo also works as a page.
+
+Quotes come from Yahoo Finance's chart API, cached for a minute (charts: two minutes). If Yahoo refuses the Worker, it falls back to `data/*.json` from the chart job and the page says the quotes are delayed.
+
+**Why it draws pixels itself:** the Workers free plan allows about 10 ms of CPU per request. A headless browser or an SVG renderer takes far longer, so the Worker draws with its own small renderer (`worker/src/canvas.js`) using pre-rasterised Atkinson Hyperlegible glyphs (`worker/src/font.bin`, rebuilt with `npm run build-font`). A page takes about 3-4 ms to draw and 3 ms to compress, it is drawn at most once a minute, and the Kindle's other checks get a 304.
+
+**Deploy:** `.github/workflows/deploy-worker.yml` deploys on every push to `main` that touches `worker/`, or from the Actions tab. It needs three repo secrets: `CLOUDFLARE_API_TOKEN` (the "Edit Cloudflare Workers" token template), `CLOUDFLARE_ACCOUNT_ID`, and `SHOW_KEY` (a password you choose for switching pages). Nothing secret is in the repo.
+
+**Point the Kindle at it** (over SSH, e.g. from Termius):
+
+```
+curl -fsSL https://raw.githubusercontent.com/jasonparkjiwon-hash/kindle-dash-images/main/kindle/install.sh | KDASH_URL=https://kindle-dash.<your-subdomain>.workers.dev/kindle.png sh
+```
+
+To go back to `current.png` from the repo, clear `URL=` in `/mnt/us/kindledash/config` and restart (`kdash stop`, then `kdash start`).
+
+**Free-plan use:** a check every 15 s is about 5,800 requests a day, well under the 100,000 a day the free plan allows.
+
 ## What the Kindle shows: `current.png`
 
 The Kindle shows one file, `current.png` at the top of this repo. Change that file and the Kindle picks it up on its next check. Ways to change it:

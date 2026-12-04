@@ -13,12 +13,18 @@ get "$REPO/kindle/kdash" "$D/kdash"
 if [ -f "$D/config" ] && grep -q '^PAGES=' "$D/config"; then mv -f "$D/config" "$D/config.old"; echo "Old rotation config saved as $D/config.old"; fi
 [ -f "$D/config" ] || get "$REPO/kindle/config" "$D/config"
 get "$REPO/kindle/kindledash.conf" "$D/kindledash.conf"
+# KDASH_URL=<image link> points the Kindle at that link (e.g. the Cloudflare Worker) and checks every 15s.
+if [ -n "$KDASH_URL" ]; then
+  grep -q '^URL=' "$D/config" && sed -i "s|^URL=.*|URL=$KDASH_URL|" "$D/config" || echo "URL=$KDASH_URL" >> "$D/config"
+  grep -q '^INTERVAL=' "$D/config" && sed -i "s|^INTERVAL=.*|INTERVAL=15|" "$D/config" || echo "INTERVAL=15" >> "$D/config"
+  echo "Showing $KDASH_URL, checking every 15s"
+fi
 mntroot rw
 cp -f "$D/kindledash.conf" /etc/upstart/kindledash.conf
 mntroot ro
 sh "$D/kdash" stop >/dev/null 2>&1 || true
 sh "$D/kdash" start
-echo "Installed. The Kindle now shows current.png from the repo and redraws when it changes."
+[ -n "$KDASH_URL" ] && echo "Installed. The Kindle now shows $KDASH_URL and redraws when it changes." || echo "Installed. The Kindle now shows current.png from the repo and redraws when it changes."
 echo "Stop:    sh $D/kdash stop"
 echo "Status:  sh $D/kdash status"
 echo "Redraw:  sh $D/kdash redraw"

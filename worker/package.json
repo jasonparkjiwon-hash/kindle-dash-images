@@ -1,0 +1,14 @@
+{
+  "name": "kindle-dash-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node test/render-local.mjs",
+    "build-font": "node tools/build-font.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.165.0"
+  }
+}
