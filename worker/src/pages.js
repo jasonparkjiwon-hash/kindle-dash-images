@@ -379,7 +379,8 @@ export function renderInbox(font, { data, tz, now, bat }) {
   // Top half: what needs you. Bottom half: what got done and FYI (Jason, 2026-12-04).
   const todo = items.filter((x) => x.status !== "done" && x.status !== "fyi");
   const later = items.filter((x) => x.status === "done" || x.status === "fyi");
-  const MID = 900, colX = M + 210, colW = W - M - colX;
+  const MID = 900, colX = M + 250, colW = W - M - colX;
+  c.hits = []; // X boxes the Kindle can tap to clear an item
 
   const urgent = todo.filter((x) => x.urgent).length;
   c.text(todo.length ? `Needs you · ${todo.length}` : "Needs you", M, 222, "b36");
@@ -394,8 +395,13 @@ export function renderInbox(font, { data, tz, now, bat }) {
     const hgt = Math.max(24 + lines.length * 46 + (metaLine ? 38 : 0), wl && it.source ? 92 : 0) + 22;
     if (y + hgt > MID - 50) break;
     if (it.urgent) c.rect(M, y + 10, 8, hgt - 30, 0);
-    if (wl) c.text(wl, x0, y + 42, wl === "Overdue" ? "b30" : "b36");
-    if (it.source) c.text(c.wrap(it.source, "r22", colX - x0 - 16, 1)[0], x0, y + (wl ? 76 : 42), "r22", GRAY);
+    const lw = colX - x0 - 92; // left column, leaving room for the X
+    if (wl) c.text(wl, x0, y + 42, c.fit(wl, wl === "Overdue" ? ["b30", "b26"] : ["b36", "b30", "b26"], lw));
+    if (it.source) c.text(c.wrap(it.source, "r22", lw, 1)[0], x0, y + (wl ? 76 : 42), "r22", GRAY);
+    // a small X between the source and the item: tap it on the Kindle to move the item to Done
+    const bx = colX - 70, by = y + 12, bs = 38;
+    c.box(bx, by, bs, bs, 3); c.line(bx + 10, by + 10, bx + bs - 10, by + bs - 10, 4, 0); c.line(bx + bs - 10, by + 10, bx + 10, by + bs - 10, 4, 0);
+    if (it.id) c.hits.push({ id: it.id, x0: bx - 30, x1: colX - 4, y0: y, y1: y + hgt - 12 });
     lines.forEach((l, i) => c.text(l, colX, y + 42 + i * 46, "b36"));
     if (metaLine) c.text(metaLine, colX, y + 42 + lines.length * 46 - 4, "r26", 51);
     y += hgt; shown++;
