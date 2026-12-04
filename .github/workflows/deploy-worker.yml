@@ -5,6 +5,7 @@ name: Deploy Worker
 #   CLOUDFLARE_API_TOKEN   API token from the "Edit Cloudflare Workers" template
 #   CLOUDFLARE_ACCOUNT_ID  your Cloudflare account ID
 #   SHOW_KEY               any password you pick; needed to switch pages with /show
+#   LISTENBRAINZ_USER      optional: your ListenBrainz username, for live Now playing (free, no key)
 #   LASTFM_USER            optional: your Last.fm username, for live Now playing
 #   LASTFM_API_KEY         optional: a Last.fm API key (LASTFM_KEY also works)
 on:
@@ -30,6 +31,7 @@ jobs:
       SHOW_KEY: ${{ secrets.SHOW_KEY }}
       LASTFM_KEY: ${{ secrets.LASTFM_API_KEY || secrets.LASTFM_KEY }}
       LASTFM_USER: ${{ secrets.LASTFM_USER || vars.LASTFM_USER }}
+      LISTENBRAINZ_USER: ${{ secrets.LISTENBRAINZ_USER || vars.LISTENBRAINZ_USER }}
     steps:
       - uses: actions/checkout@v5
       - name: Check secrets
@@ -62,6 +64,7 @@ jobs:
           else
             echo "::warning::No SHOW_KEY repo secret, so /show (switching pages) is off. Add one and run this workflow again."
           fi
+          if [ -n "$LISTENBRAINZ_USER" ]; then printf '%s' "$LISTENBRAINZ_USER" | npx wrangler secret put LISTENBRAINZ_USER; fi
           if [ -n "$LASTFM_KEY" ] && [ -n "$LASTFM_USER" ]; then
             printf '%s' "$LASTFM_KEY" | npx wrangler secret put LASTFM_KEY
             printf '%s' "$LASTFM_USER" | npx wrangler secret put LASTFM_USER
