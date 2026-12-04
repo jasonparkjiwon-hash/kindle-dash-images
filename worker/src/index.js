@@ -6,6 +6,8 @@
 //   GET /show?page=<name>&key=<SHOW_KEY>   switch the Kindle's page; page=next / page=prev step through
 //                              the four main pages (the Kindle's swipe uses this). &tz=Area/City sets the clock.
 //   GET|POST /nowplaying?key=…&title=…&artist=…&album=…   set the track by hand (when Last.fm isn't set up)
+//   GET /tap?key=…&x=…&y=…   a tap on the Kindle at screen pixel x,y: on Markets, a range tab
+//                              (1D/1W/1M/6M/1Y) or a stock (opens its chart); on a chart, back to Markets
 //   GET /spotify/login?key=…  sign in to Spotify once, for live Now playing (needs SPOTIFY_CLIENT_ID/SECRET)
 //   POST /agents?key=…  body {"usage":62,"agents":[{"name","status","thought"}]}   update the agent desk
 //   POST /instinct?key=<INSTINCT_KEY>  body {"stocks":[…],"headlines":[…]}   Instinct sets the Markets tiles and
@@ -19,7 +21,7 @@ import { DurableObject } from "cloudflare:workers";
 import fontBin from "./font.bin";
 import hangulBin from "./hangul.bin";
 import { loadFont } from "./canvas.js";
-import { renderHome, renderChart, renderMessage, renderNews, renderNowPlaying, renderAgents, SAMPLE_AGENTS } from "./pages.js";
+import { homeHit, HOME_RANGES, renderHome, renderChart, renderMessage, renderNews, renderNowPlaying, renderAgents, SAMPLE_AGENTS } from "./pages.js";
 import { TICKERS, tickerById, quote, daily, timeIn } from "./data.js";
 import { headlines, nowPlaying, cover, DEFAULT_FEEDS } from "./feeds.js";
 import { controlPage } from "./control.js";
@@ -82,6 +84,7 @@ export class Dash extends DurableObject {
       if (path === "/agents") return await this.setAgents(url, request);
       if (path === "/instinct") return await this.setInstinct(url, request);
       if (path === "/instinct.json") return json(this.state.instinct || {});
+      if (path === "/tap") return await this.tap(url, request);
       if (path === "/spotify/login") return await this.spotifyLogin(url, request);
       if (path === "/spotify/callback") return await this.spotifyCallback(url);
       if (path === "/pages") return json({ showing: this.state.page, tz: this.clockTz(), pages: PAGES, battery: this.bat || null, ip: this.kindleIp || null, lastSeen: this.lastSeen || null });
@@ -151,6 +154,23 @@ export class Dash extends DurableObject {
     return json({ ok: true, track: this.state.track || null });
   }
 
+  async tap(url, request) {
+    const denied = this.authError(url, request); if (denied) return denied;
+    const x = +url.searchParams.get("x"), y = +url.searchParams.get("y"), page = this.state.page;
+    let changed = false;
+    if (page === "home") {
+      const hit = homeHit(x, y), picks = this.state.instinct?.stocks?.length ? this.state.instinct.stocks : null;
+      if (hit?.range && hit.range !== (this.state.range || "1D")) { this.state.range = hit.range; changed = true; }
+      else if (hit?.tile != null) {
+        const sym = picks ? picks[hit.tile]?.symbol : TICKERS[hit.tile]?.yahoo;
+        const t = TICKERS.find((k) => k.yahoo === sym || k.id === sym); // charts exist for the four main tickers
+        if (t) { this.state.page = t.id; changed = true; }
+      }
+    } else if (tickerById(page)) { this.state.page = "home"; changed = true; }
+    if (changed) await this.ctx.storage.put("state", this.state);
+    return json({ ok: true, changed, showing: this.state.page, range: this.state.range || "1D" });
+  }
+
   // The deploy's time zone switches to TZ_AFTER at TZ_UNTIL (Juba until 18 Dec, then Seoul),
   // unless a time zone was picked on the phone page.
   clockTz() {
@@ -211,10 +231,11 @@ export class Dash extends DurableObject {
     const inst = this.state.instinct || {};
     if (page === "home") {
       const picks = inst.stocks?.length ? inst.stocks : null;
-      const quotes = picks ? await Promise.all(picks.map((s) => instinctQuote(this.env, s, inst.stocksAt, tz))) : await Promise.all(TICKERS.map((t) => quote(this.env, t)));
+      const range = HOME_RANGES.includes(this.state.range) ? this.state.range : "1D";
+      const quotes = picks ? await Promise.all(picks.map((s) => instinctQuote(this.env, s, inst.stocksAt, tz, range))) : await Promise.all(TICKERS.map((t) => quote(this.env, t, range)));
       const footer = picks ? `Stocks picked by Instinct${quotes.some((q) => q.live) ? " · live quotes from Yahoo Finance" : ""}` : null;
-      key = JSON.stringify([page, tz, minute, batKey, footer, quotes.map((q) => [q.name, q.price, q.prev, q.open, q.asof, q.spark.length, q.spark.at(-1)])]);
-      draw = () => renderHome(font, { quotes, tz, now, bat, footer });
+      key = JSON.stringify([page, tz, minute, batKey, footer, range, quotes.map((q) => [q.name, q.price, q.prev, q.open, q.asof, q.sparkLabel, q.spark.length, q.spark.at(-1)])]);
+      draw = () => renderHome(font, { quotes, tz, now, bat, footer, range });
     } else if (page === "news") {
       const radar = freshHeadlines(inst);
       const items = radar || await headlines(this.env);
@@ -266,7 +287,7 @@ export class Dash extends DurableObject {
 }
 
 // One Markets tile for a stock Instinct picked: its own numbers when it sent a price, else live from Yahoo.
-async function instinctQuote(env, s, at, tz) {
+async function instinctQuote(env, s, at, tz, range) {
   if (s.price != null) {
     return { name: s.name, symbol: s.symbol, dp: s.dp, price: s.price, prev: s.prev, open: false, spark: s.spark.length > 1 ? s.spark : [],
       sparkLabel: s.note || "", asof: `Instinct ${timeIn((at || Date.now()) / 1000, tz)}`, live: false, fromInstinct: true };
@@ -274,7 +295,7 @@ async function instinctQuote(env, s, at, tz) {
   const known = TICKERS.find((t) => t.yahoo === s.symbol || t.id === s.symbol);
   const t = { id: known?.id || "", yahoo: s.symbol, name: s.name, symbol: s.symbol, dp: known?.dp ?? 2 };
   try {
-    const q = await quote(env, t);
+    const q = await quote(env, t, range);
     if (!known && q.price >= 10000) q.dp = 0;
     return q;
   } catch (e) { return { ...t, price: null, spark: [], err: e.message }; }
