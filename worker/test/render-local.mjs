@@ -35,7 +35,7 @@ const items = [
   ["BBC", "One more headline that should not fit on the page at all"],
 ].map(([source, title], i) => ({ source, title, at: t0 + i * 400e3 }));
 await out("news", () => renderNews(font, { items, tz, now, feeds: "BBC News, NPR", bat }));
-const art = decodePng(readFileSync("/mnt/project-files/kindle-dashboard/cover-longliveasap.png"));
+const art = decodePng(readFileSync(new URL("./fixtures/cover.png", import.meta.url)));
 const track = { ...SAMPLE_TRACK, source: "Last.fm", recent: [{ title: "Goldie", artist: "A$AP Rocky", at: now / 1000 - 300 }, { title: "PMW (All I Really Need)", artist: "A$AP Rocky", at: now / 1000 - 560 }, { title: "Fashion Killa", artist: "A$AP Rocky", at: now / 1000 - 900 }] };
 await out("nowplaying", () => renderNowPlaying(font, { track, art, tz, now, bat }));
 await out("nowplaying-noart", () => renderNowPlaying(font, { track: SAMPLE_TRACK, art: null, tz, now }));
