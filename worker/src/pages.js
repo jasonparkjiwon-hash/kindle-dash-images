@@ -410,7 +410,7 @@ export function renderInbox(font, { data, tz, now, bat }) {
     if (it.source) c.text(c.wrap(it.source, "r22", lw, 1)[0], x0, y + (wl ? 76 : 42), "r22", GRAY);
     // a small X between the source and the item: tap it on the Kindle to move the item to Done
     const bx = colX - 70, by = y + 12, bs = 38;
-    c.box(bx, by, bs, bs, 3); c.line(bx + 10, by + 10, bx + bs - 10, by + bs - 10, 4, 0); c.line(bx + bs - 10, by + 10, bx + 10, by + bs - 10, 4, 0);
+    c.line(bx + 10, by + 10, bx + bs - 10, by + bs - 10, 3, GRAY); c.line(bx + bs - 10, by + 10, bx + 10, by + bs - 10, 3, GRAY); // same gray as the source
     if (it.id) c.hits.push({ id: it.id, x0: bx - 30, x1: colX - 4, y0: y, y1: y + hgt - 12 });
     lines.forEach((l, i) => c.text(l, colX, y + 42 + i * 46, "b36"));
     if (metaLine) c.text(metaLine, colX, y + 42 + lines.length * 46 - 4, "r26", 51);
