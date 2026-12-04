@@ -7,7 +7,7 @@ import { decodePng } from "../src/png.js";
 import { SAMPLE_TRACK } from "../src/feeds.js";
 import { TICKERS } from "../src/data.js";
 
-const font = loadFont(readFileSync(new URL("../src/font.bin", import.meta.url)));
+const font = loadFont(readFileSync(new URL("../src/font.bin", import.meta.url)), readFileSync(new URL("../src/hangul.bin", import.meta.url)));
 const data = Object.fromEntries(TICKERS.map((t) => [t.id, JSON.parse(readFileSync(new URL(`../../data/${t.id}.json`, import.meta.url)))]));
 mkdirSync(new URL("./out/", import.meta.url), { recursive: true });
 const bat = { level: 84, charging: false, ip: "192.168.1.142" };
@@ -38,5 +38,8 @@ await out("news", () => renderNews(font, { items, tz, now, feeds: "BBC News, NPR
 const art = decodePng(readFileSync(new URL("./fixtures/cover.png", import.meta.url)));
 const track = { ...SAMPLE_TRACK, source: "Last.fm", recent: [{ title: "Goldie", artist: "A$AP Rocky", at: now / 1000 - 300 }, { title: "PMW (All I Really Need)", artist: "A$AP Rocky", at: now / 1000 - 560 }, { title: "Fashion Killa", artist: "A$AP Rocky", at: now / 1000 - 900 }] };
 await out("nowplaying", () => renderNowPlaying(font, { track, art, tz, now, bat }));
+const ko = { title: "너의 밤이 되어줄게 (Feat. 용준형 of BEAST)", artist: "Realslow, 용준형", album: "너의 밤이 되어줄게", playing: false, at: Date.now() / 1000 - 7200, source: "ListenBrainz",
+  recent: [{ title: "고백", artist: "델리스파이스", at: Date.now() / 1000 - 7300 }, { title: "Insomnia", artist: "Realslow", at: Date.now() / 1000 - 7500 }] };
+await out("nowplaying-ko", () => renderNowPlaying(font, { track: ko, art: null, tz, now, bat }));
 await out("nowplaying-noart", () => renderNowPlaying(font, { track: SAMPLE_TRACK, art: null, tz, now }));
 await out("agents", () => renderAgents(font, { data: { ...SAMPLE_AGENTS, sample: true }, tz, now, bat: { level: 12, charging: true } }));

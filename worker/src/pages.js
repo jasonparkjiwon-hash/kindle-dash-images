@@ -235,7 +235,8 @@ export function renderNowPlaying(font, { track, art, tz, now, bat }) {
   tl.forEach((l, i) => c.text(l, M, y + i * (tKey === "b110" ? 112 : 70), tKey));
   y += (tl.length - 1) * (tKey === "b110" ? 112 : 70) + 70;
   c.text(c.wrap(track.artist, "r36", W - 2 * M, 1)[0] || "", M, y, "r36"); y += 50;
-  if (track.album) { c.text(c.wrap(track.album, "r30", W - 2 * M, 1)[0], M, y, "r30", GRAY); y += 44; }
+  const album = track.album && c.wrap(track.album, "r30", W - 2 * M, 1)[0];
+  if (album) { c.text(album, M, y, "r30", GRAY); y += 44; }
   const nowSec = now.getTime() / 1000;
   const status = track.source === "set by hand" && track.at ? `Set ${ago(nowSec - track.at)}`
     : track.playing === false && track.at ? `Last played ${ago(nowSec - track.at)}` : track.playing === false ? "Paused" : "Playing now";
@@ -244,7 +245,7 @@ export function renderNowPlaying(font, { track, art, tz, now, bat }) {
     y += 36; c.rect(M, y, W - 2 * M, 3); y += 50; c.text("Before this", M, y, "b26");
     for (const r of track.recent) {
       y += 54; if (y > H - 70) break;
-      c.text(c.wrap(`${r.title} · ${r.artist}`, "r30", W - 2 * M - 200, 1)[0], M, y, "r30");
+      c.text(c.wrap([r.title, r.artist].filter(Boolean).join(" · "), "r30", W - 2 * M - 200, 1)[0] || "", M, y, "r30");
       if (r.at) c.text(ago(nowSec - r.at), W - M, y, "r26", GRAY, "right");
       c.rect(M, y + 18, W - 2 * M, 2, LIGHT);
     }
