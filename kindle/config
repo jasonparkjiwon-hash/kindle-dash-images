@@ -9,8 +9,9 @@ INTERVAL=        # seconds between checks; blank = 15 with URL or a token, 90 ot
 FULL_EVERY=1     # flashing full refresh on every Nth new image (1 = always, clears ghosting)
 REDRAW_EVERY=1800  # quietly repaint the same image every N seconds (0 = never)
 WIFI_SSH=1       # restart Jobman's Wi-Fi SSH at boot and if it dies
-STOP_GUI=0       # 1 = stop the Kindle home screen so it can't draw over the image
+STOP_GUI=auto    # auto = stop the Kindle home screen while swipe is on (it would take the touches); 1 = always; 0 = never
 BOOT_DELAY=45    # seconds to wait after boot for Wi-Fi
 SHOW_KEY=        # the Worker's SHOW_KEY, so swiping on the screen can change the page
 SWIPE=1          # 1 = swipe left/right on the screen to change page, hold 3 s to stop the dashboard
 TOUCH_DEV=       # blank = find the touchscreen automatically
+SWIPE_DEBUG=0    # 1 = log every touch, to check the screen is being read
