@@ -3,7 +3,7 @@
 //   POST /instinct?key=<INSTINCT_KEY>   body: the JSON below
 //   GET  /instinct?key=…&data=<url-encoded JSON>   same thing, for an agent that can only open links
 //   GET  /instinct                      a small form to paste the JSON into (for a browser agent)
-//   GET  /instinct.json                 what the Worker holds now (no key needed; it is what the screen shows)
+//   GET  /instinct.json?key=…           what the Worker holds now (key needed: the inbox is private)
 //
 // {
 //   "stocks": [                          up to 6 tiles, in order; replaces the list

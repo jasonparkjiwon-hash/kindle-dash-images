@@ -405,8 +405,10 @@ export function renderInbox(font, { data, tz, now, bat }) {
   }
   if (shown < ordered.length) c.text(`+ ${ordered.length - shown} more`, M, y + 30, "b26", GRAY);
 
-  const stale = nowMs - data.at > 24 * 3600e3;
-  c.text(stale ? `From Instinct · not updated since ${dateIn(new Date(data.at), tz)} ${timeIn(data.at / 1000, tz)}` : `From Instinct · updated ${timeIn(data.at / 1000, tz)}`, M, H - 34, "r22", stale ? 0 : GRAY);
+  const stamp = (t) => (nowMs - t > 24 * 3600e3 ? `not updated since ${dateIn(new Date(t), tz)} ${timeIn(t / 1000, tz)}` : `updated ${timeIn(t / 1000, tz)}`);
+  const stale = data.at && nowMs - data.at > 24 * 3600e3;
+  const foot = [data.at ? `Instinct ${stamp(data.at)}` : "Instinct: nothing yet", data.claudeAt ? `Claude ${stamp(data.claudeAt)}` : ""].filter(Boolean).join(" · ");
+  c.text(foot, M, H - 34, "r22", stale ? 0 : GRAY);
   battery(c, bat);
   return c;
 }

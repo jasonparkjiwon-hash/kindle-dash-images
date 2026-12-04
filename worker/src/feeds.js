@@ -47,6 +47,18 @@ export async function headlines(env, n = 10) {
   return out;
 }
 
+// ---------- Claude's inbox items: data/inbox-claude.json in the repo, same shape as Instinct's ----------
+// {"updated": "2026-12-04T20:40:00Z", "inbox": [{"title", "status": "todo|done|fyi", "note", "urgent", …}]}
+export async function claudeInbox(env) {
+  return cached("inbox-claude", 120, async () => {
+    const r = await fetch(`https://raw.githubusercontent.com/${env.REPO}/main/data/inbox-claude.json`, { headers: { "User-Agent": UA } });
+    if (r.status === 404) return { inbox: [], updated: 0 };
+    if (!r.ok) throw new Error(`inbox-claude HTTP ${r.status}`);
+    const j = await r.json();
+    return { inbox: Array.isArray(j.inbox) ? j.inbox : [], updated: Date.parse(j.updated || "") || 0 };
+  }).catch(() => ({ inbox: [], updated: 0 }));
+}
+
 // ---------- now playing ----------
 export const SAMPLE_TRACK = { title: "LVL", artist: "A$AP Rocky", album: "LONG.LIVE.A$AP", playing: true, source: "sample" };
 

@@ -31,7 +31,7 @@ Price data: Yahoo Finance. Snapshot only; not investment advice.
 | `/` | Phone page: the four pages as big cards with live previews; tap one to show it. Settings hold the key, the clock's time zone and a by-hand Now playing. |
 | `/show?page=<name>&key=<SHOW_KEY>` | Switch from a script or shortcut. `page=next` / `page=prev` step through the four pages. Add `&tz=Asia/Seoul` (any IANA zone) to change the clock. |
 | `/nowplaying?key=…&title=…&artist=…&album=…` | Set the track by hand (GET or POST JSON), e.g. from an iPhone Shortcut. `clear=1` goes back to Last.fm or the sample. |
-| `/instinct?key=…` (POST JSON) | Instinct's feed: `stocks`, `headlines` and `inbox` (see `worker/src/instinct.js`). `/instinct.json` shows what is stored. |
+| `/instinct?key=…` (POST JSON) | Instinct's feed: `stocks`, `headlines` and `inbox` (see `worker/src/instinct.js`). `/instinct.json?key=…` shows what is stored. Claude adds its own Inbox items in `data/inbox-claude.json` (same item shape, public: no secrets). |
 | `/page/<name>.png` | Preview any page without switching. |
 | `/pages` | The pages, what's showing and the Kindle's last battery reading. |
 
