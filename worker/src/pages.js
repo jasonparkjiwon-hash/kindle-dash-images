@@ -1,0 +1,173 @@
+// Page layouts, drawn at the Kindle's native 1236x1648.
+import { Canvas } from "./canvas.js";
+import { timeIn } from "./data.js";
+
+export const W = 1236, H = 1648;
+const GRAY = 102, LIGHT = 204, M = 60;
+
+export const fmt = (n, dp = 2) => Number(n).toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp });
+const sign = (n) => (n > 0 ? "+" : n < 0 ? "−" : "±");
+const compact = (n) => (n >= 1e9 ? (n / 1e9).toFixed(1) + "B" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "K" : String(n));
+const cityOf = (tz) => tz.split("/").pop().replace(/_/g, " ");
+function dateIn(now, tz) {
+  const p = new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "short", day: "numeric", month: "numeric" }).formatToParts(now);
+  const g = (t) => p.find((x) => x.type === t)?.value || "";
+  return `${g("weekday")} ${+g("day")} ${MON[+g("month") - 1]}`;
+}
+const fixMinus = (s) => s.replace(/−/g, "-"); // the font has no U+2212 at every size
+
+// ---------- home: clock + four live quote tiles ----------
+export function renderHome(font, { quotes, tz, now }) {
+  const c = new Canvas(W, H, font);
+  const nowSec = now.getTime() / 1000;
+  c.text(dateIn(now, tz), M, 100, "b44");
+  c.text(cityOf(tz), W - M, 100, "r30", GRAY, "right");
+  c.text(timeIn(nowSec, tz), W / 2, 395, "b300", 0, "center");
+  c.rect(M, 440, W - 2 * M, 6);
+
+  const gap = 30, tw = (W - 2 * M - gap) / 2, th = 520, top = 480;
+  quotes.forEach((q, i) => tile(c, q, M + (i % 2) * (tw + gap), top + Math.floor(i / 2) * (th + gap), tw, th));
+
+  const anyDelayed = quotes.some((q) => !q.live);
+  c.text(anyDelayed ? "Yahoo Finance · some quotes delayed" : "Yahoo Finance · quotes refresh every minute", M, H - 34, "r22", GRAY);
+  c.text(`updated ${timeIn(nowSec, tz)}`, W - M, H - 34, "r22", GRAY, "right");
+  return c;
+}
+
+function tile(c, q, x, y, w, h) {
+  const p = 32;
+  c.box(x, y, w, h, 3);
+  if (!q || q.price == null) { c.text(q?.name || "?", x + p, y + 66, "b36"); c.text("no data", x + p, y + 150, "r30", GRAY); return; }
+  const ch = q.price - q.prev, pct = (ch / q.prev) * 100;
+  c.text(q.name, x + p, y + 66, "b36");
+  c.text(q.open ? "open" : "closed", x + w - p, y + 66, "r26", GRAY, "right");
+  const priceStr = fmt(q.price, q.dp);
+  c.text(priceStr, x + p, y + 150, c.fit(priceStr, ["b64", "b44"], w - 2 * p));
+  const chStr = fixMinus(`${ch >= 0 ? "▲" : "▼"} ${sign(ch)}${fmt(Math.abs(ch), q.dp)}  ${sign(ch)}${Math.abs(pct).toFixed(2)}%`);
+  if (ch < 0) { // down days get an inverted band so they read at a glance
+    const tw = c.measure(chStr, "b30") + 20; c.rect(x + p - 10, y + 172, tw, 46, 0); c.text(chStr, x + p, y + 206, "b30", 255);
+  } else c.text(chStr, x + p, y + 206, "b30");
+
+  // sparkline with the previous close as a dotted baseline
+  const sx = x + p, sw = w - 2 * p, sy = y + 250, sh = h - 250 - 70;
+  const vals = q.spark.length ? q.spark : [q.prev, q.price];
+  let lo = Math.min(...vals, q.prev), hi = Math.max(...vals, q.prev);
+  if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
+  const Y = (v) => sy + sh - ((v - lo) / (hi - lo)) * sh;
+  c.hdots(sx, sx + sw, Math.round(Y(q.prev)), LIGHT - 60, 6, 6, 2);
+  const n = Math.max(vals.length - 1, 1);
+  // an intraday line only fills the part of the session that has happened (~78 five-minute bars a day)
+  const span = q.sparkLabel === "today" ? Math.max(n, q.open ? 78 : n) : n;
+  c.polyline(vals.map((v, i) => [sx + (i / span) * sw, Y(v)]), 4, 0);
+  c.text(`${q.asof} · ${q.sparkLabel}`, x + p, y + h - 30, "r22", GRAY);
+}
+
+// ---------- chart: one ticker, 120 daily candles, MA20/MA60, volume ----------
+export function renderChart(font, { d, tz, now }) {
+  const c = new Canvas(W, H, font);
+  const all = d.bars, N = 120;
+  const ma = (k) => all.map((_, i) => (i + 1 >= k ? all.slice(i + 1 - k, i + 1).reduce((s, b) => s + b[4], 0) / k : null));
+  const ma20 = ma(20).slice(-N), ma60 = ma(60).slice(-N);
+  const bars = all.slice(-N), last = bars[bars.length - 1], prevBar = bars[bars.length - 2];
+  const ch = last[4] - prevBar[4], pct = (ch / prevBar[4]) * 100;
+
+  // header
+  const nw = c.text(d.name, M, 112, "b64");
+  c.text(d.symbol, M + nw + 16, 112, "r30", GRAY);
+  c.text(d.asof, W - M - 50, 92, "r26", 51, "right");
+  c.text(`daily, last ${bars.length} sessions`, W - M - 50, 132, "r26", 51, "right");
+  c.rect(8, 165, W - 16, 7);
+
+  // price block
+  const priceStr = fmt(last[4], d.dp);
+  c.text(priceStr, 55, 290, c.fit(priceStr, ["b110", "b64"], 480));
+  const chStr = fixMinus(`${ch >= 0 ? "▲" : "▼"}  ${sign(ch)}${fmt(Math.abs(ch), d.dp)}  ${sign(ch)}${Math.abs(pct).toFixed(2)}%`);
+  const cw = c.measure(chStr, "b36") + 44;
+  if (ch < 0) { c.rect(55, 318, cw, 62); c.text(chStr, 77, 362, "b36", 255); }
+  else { c.box(55, 318, cw, 62, 4); c.text(chStr, 77, 362, "b36"); }
+
+  // stats grid
+  const six = all.slice(-126), hi6 = Math.max(...six.map((b) => b[2])), lo6 = Math.min(...six.map((b) => b[3]));
+  const vsMa = ma20[ma20.length - 1] == null ? "-" : last[4] >= ma20[ma20.length - 1] ? "above" : "below";
+  const stats = [["Open", fmt(last[1], d.dp)], ["Prev", fmt(prevBar[4], d.dp)], ["High", fmt(last[2], d.dp)], ["Low", fmt(last[3], d.dp)],
+    ["6M high", fmt(hi6, d.dp)], ["6M low", fmt(lo6, d.dp)], ["Vol", compact(last[5])], ["vs MA20", vsMa]];
+  stats.forEach(([k, v], i) => {
+    const col = i % 2, row = Math.floor(i / 2), x0 = 568 + col * 320, x1 = x0 + 294, yb = 222 + row * 52;
+    c.text(k, x0, yb, "r30", 0); c.text(v, x1, yb, "b30", 0, "right"); c.rect(x0, yb + 14, x1 - x0, 2, LIGHT);
+  });
+
+  // price panel
+  const px0 = 55, px1 = 1066, py0 = 425, py1 = 1290, plotTop = py0 + 60, plotBot = py1 - 60;
+  let lo = Math.min(...bars.map((b) => b[3])), hi = Math.max(...bars.map((b) => b[2]));
+  for (const v of [...ma20, ...ma60]) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  const Y = (v) => plotBot - ((v - lo) / (hi - lo || 1)) * (plotBot - plotTop);
+  const slot = (px1 - px0 - 8) / bars.length, X = (i) => px0 + 4 + slot * (i + 0.5);
+  // horizontal grid on "nice" steps
+  const step = niceStep((hi - lo) / 5);
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+    const y = Math.round(Y(v)); c.rect(px0, y, px1 - px0, 1, LIGHT); c.text(fmt(v, step < 1 ? 2 : 0), px1 + 12, y + 9, "r26");
+  }
+  // month grid + labels
+  const months = [];
+  bars.forEach((b, i) => { if (i > 0 && b[0].slice(5, 7) !== bars[i - 1][0].slice(5, 7)) months.push([i, b[0]]); });
+  months.forEach(([i, day], k) => {
+    const x = Math.round(X(i) - slot / 2); c.rect(x, py0, 1, py1 - py0, LIGHT); c.rect(x, 1348, 1, 170, LIGHT);
+    const end = k + 1 < months.length ? X(months[k + 1][0]) - slot / 2 : px1;
+    c.text(MON[+day.slice(5, 7) - 1], Math.min((x + end) / 2, px1 - 30), 1556, "b30", 0, "center");
+  });
+  // candles
+  const bw = Math.max(3, Math.round(slot * 0.62));
+  bars.forEach((b, i) => {
+    const x = X(i), [, o, h, l, cl] = b, up = cl >= o;
+    c.rect(Math.round(x) - 1, Y(h), 2, Math.max(1, Y(l) - Y(h)));
+    const top = Math.round(Y(Math.max(o, cl))), bot = Math.round(Y(Math.min(o, cl))), bx = Math.round(x - bw / 2);
+    if (up) { c.rect(bx, top, bw, Math.max(2, bot - top + 1), 255); c.box(bx, top, bw, Math.max(2, bot - top + 1), 1); c.rect(Math.round(x) - 1, top, 2, 0); }
+    else c.rect(bx, top, bw, Math.max(2, bot - top + 1));
+  });
+  const pts = (arr) => arr.map((v, i) => (v == null ? null : [X(i), Y(v)])).filter(Boolean);
+  c.polyline(pts(ma60), 3, 0, [12, 8]);
+  c.polyline(pts(ma20), 4, 0);
+  // 6M high / low within view
+  const iHi = bars.findIndex((b) => b[2] === hi6), iLo = bars.findIndex((b) => b[3] === lo6);
+  if (iHi >= 0) { c.triangle(X(iHi), Y(hi6) - 14, 16, false); c.text(`${fmt(hi6, d.dp)} · ${shortDay(bars[iHi][0])}`, clampX(c, X(iHi), `${fmt(hi6, d.dp)} · ${shortDay(bars[iHi][0])}`, "b26", px0, px1), Y(hi6) - 30, "b26"); }
+  if (iLo >= 0) { c.triangle(X(iLo), Y(lo6) + 14, 16, true); c.text(`${fmt(lo6, d.dp)} · ${shortDay(bars[iLo][0])}`, clampX(c, X(iLo), `${fmt(lo6, d.dp)} · ${shortDay(bars[iLo][0])}`, "b26", px0, px1), Y(lo6) + 52, "b26"); }
+  // last price line + tag
+  const ly = Math.round(Y(last[4])); c.hdots(px0, px1, ly, 0, 3, 4, 2);
+  c.rect(px1 + 4, ly - 22, W - px1 - 16, 44); c.text(fmt(last[4], 0), px1 + 12, ly + 10, "b26", 255);
+  c.box(px0, py0, px1 - px0, py1 - py0, 3);
+
+  // volume panel
+  const vy0 = 1348, vy1 = 1518, vmax = Math.max(...bars.map((b) => b[5])) || 1;
+  c.text("Volume", px0, 1336, "r26");
+  bars.forEach((b, i) => {
+    const hgt = (b[5] / vmax) * (vy1 - vy0 - 10);
+    c.rect(Math.round(X(i) - bw / 2), vy1 - hgt, bw, hgt, b[4] >= b[1] ? 153 : 0);
+  });
+  c.box(px0, vy0, px1 - px0, vy1 - vy0, 3);
+  c.text(compact(vmax), px1 + 12, vy0 + 30, "r26");
+
+  // legend + footer
+  const fy = 1612;
+  c.rect(55, fy - 8, 46, 4); c.text("20-day avg", 112, fy, "r26");
+  c.polyline([[262, fy - 6], [312, fy - 6]], 3, 0, [8, 6]); c.text("60-day avg", 322, fy, "r26");
+  c.box(484, fy - 24, 12, 24, 2); c.text("up", 506, fy, "r26");
+  c.rect(560, fy - 24, 12, 24); c.text("down", 582, fy, "r26");
+  c.text(`${d.live ? "Yahoo Finance" : "repo snapshot"} · ${timeIn(now.getTime() / 1000, tz)}`, W - M, fy, "r26", GRAY, "right");
+  return c;
+}
+
+function niceStep(raw) {
+  const p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
+  return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
+}
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function shortDay(iso) { return `${+iso.slice(8, 10)} ${MON[+iso.slice(5, 7) - 1]}`; }
+function clampX(c, cx, str, key, x0, x1) { const w = c.measure(str, key); return Math.max(x0 + 10, Math.min(x1 - 10 - w, cx - w / 2)); }
+
+// ---------- a plain message page (errors, setup) ----------
+export function renderMessage(font, title, lines = []) {
+  const c = new Canvas(W, H, font);
+  c.text(title, M, 200, "b64");
+  lines.forEach((l, i) => c.text(l, M, 300 + i * 50, "r30", GRAY));
+  return c;
+}

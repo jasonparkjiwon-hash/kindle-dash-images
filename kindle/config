@@ -3,9 +3,9 @@
 REPO=jasonparkjiwon-hash/kindle-dash-images
 BRANCH=main
 FILE=current.png
-URL=             # optional: any other image link to show instead (1072x1448 grayscale PNG works best)
+URL=             # optional: another image link to show instead, e.g. https://kindle-dash.<you>.workers.dev/kindle.png (1236x1648 grayscale PNG works best)
 TOKEN=           # optional GitHub token (no scopes needed): lets it check every 15s instead of every 90s
-INTERVAL=        # seconds between checks; blank = 15 with a token, 90 without
+INTERVAL=        # seconds between checks; blank = 15 with URL or a token, 90 otherwise
 FULL_EVERY=1     # flashing full refresh on every Nth new image (1 = always, clears ghosting)
 REDRAW_EVERY=1800  # quietly repaint the same image every N seconds (0 = never)
 WIFI_SSH=1       # restart Jobman's Wi-Fi SSH at boot and if it dies

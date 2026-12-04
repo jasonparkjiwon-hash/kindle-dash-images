@@ -1,0 +1,26 @@
+# Deployed by .github/workflows/deploy-worker.yml. The account ID and API token come from
+# repo secrets (CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN), never from this file.
+name = "kindle-dash"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = false
+
+rules = [{ type = "Data", globs = ["**/*.bin"], fallthrough = false }]
+
+[vars]
+REPO = "jasonparkjiwon-hash/kindle-dash-images"
+TZ = "Asia/Seoul"          # clock time zone until you set another from the control page
+DEFAULT_PAGE = "home"
+
+[[durable_objects.bindings]]
+name = "DASH"
+class_name = "Dash"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Dash"]  # SQLite-backed Durable Objects are the kind the free plan allows
+
+[observability]
+enabled = true

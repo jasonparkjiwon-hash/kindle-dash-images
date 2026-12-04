@@ -11,9 +11,9 @@ LOG=/var/tmp/kdash.log
 REPO=${REPO:-jasonparkjiwon-hash/kindle-dash-images}
 BRANCH=${BRANCH:-main}
 FILE=${FILE:-current.png}
-URL=${URL:-}          # set to use any other image link instead of the repo file
+URL=${URL:-}          # set to use another image link instead of the repo file (e.g. the Cloudflare Worker)
 TOKEN=${TOKEN:-}      # optional GitHub token: allows checking every 15s instead of 90s
-if [ -z "$INTERVAL" ]; then [ -n "$TOKEN" ] && INTERVAL=15 || INTERVAL=90; fi
+if [ -z "$INTERVAL" ]; then if [ -n "$URL" ] || [ -n "$TOKEN" ]; then INTERVAL=15; else INTERVAL=90; fi; fi
 FULL_EVERY=${FULL_EVERY:-1}
 REDRAW_EVERY=${REDRAW_EVERY:-1800}
 WIFI_SSH=${WIFI_SSH:-1}
@@ -46,8 +46,15 @@ cget() {  # curl that prints the HTTP status; retries without cert checks if the
 fetch() {  # returns 0 with a downloaded image in $C/new, 1 if unchanged or failed
   rm -f "$C/new" "$C/hdr"
   if [ -n "$URL" ]; then
+    # Send the last ETag; a server that supports it (the Worker does) answers 304 when nothing changed.
+    set --
+    [ -s "$C/etag" ] && [ -s "$IMG" ] && set -- -H "If-None-Match: $(cat "$C/etag")"
     case $URL in *\?*) q='&' ;; *) q='?' ;; esac
-    code=$(cget -o "$C/new" "$URL${q}t=$(date +%s)")
+    code=$(cget -o "$C/new" -D "$C/hdr" "$@" "$URL${q}t=$(date +%s)")
+    case $code in
+      200) tr -d '\r' < "$C/hdr" | sed -n 's/^[Ee][Tt][Aa][Gg]: *//p' | tail -n 1 > "$C/etag" ;;
+      304) return 1 ;;
+    esac
   else
     # GitHub's API answers with the latest commit right away; raw.githubusercontent.com can lag ~5 min.
     set -- -H "Accept: application/vnd.github.raw"
