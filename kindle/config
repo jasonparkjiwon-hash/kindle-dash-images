@@ -11,3 +11,6 @@ REDRAW_EVERY=1800  # quietly repaint the same image every N seconds (0 = never)
 WIFI_SSH=1       # restart Jobman's Wi-Fi SSH at boot and if it dies
 STOP_GUI=0       # 1 = stop the Kindle home screen so it can't draw over the image
 BOOT_DELAY=45    # seconds to wait after boot for Wi-Fi
+SHOW_KEY=        # the Worker's SHOW_KEY, so swiping on the screen can change the page
+SWIPE=1          # 1 = swipe left/right on the screen to change page, hold 3 s to stop the dashboard
+TOUCH_DEV=       # blank = find the touchscreen automatically

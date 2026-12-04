@@ -2,12 +2,15 @@
 // Run from worker/: node test/render-local.mjs
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { loadFont } from "../src/canvas.js";
-import { renderHome, renderChart } from "../src/pages.js";
+import { renderHome, renderChart, renderNews, renderNowPlaying, renderAgents, SAMPLE_AGENTS } from "../src/pages.js";
+import { decodePng } from "../src/png.js";
+import { SAMPLE_TRACK } from "../src/feeds.js";
 import { TICKERS } from "../src/data.js";
 
 const font = loadFont(readFileSync(new URL("../src/font.bin", import.meta.url)));
 const data = Object.fromEntries(TICKERS.map((t) => [t.id, JSON.parse(readFileSync(new URL(`../../data/${t.id}.json`, import.meta.url)))]));
 mkdirSync(new URL("./out/", import.meta.url), { recursive: true });
+const bat = { level: 84, charging: false };
 const now = new Date(), tz = process.env.TZ_NAME || "Asia/Seoul";
 
 async function out(name, fn) {
@@ -16,5 +19,24 @@ async function out(name, fn) {
   writeFileSync(new URL(`./out/${name}.png`, import.meta.url), png);
 }
 const quotes = TICKERS.map((t) => { const b = data[t.id].bars; return { ...t, price: b.at(-1)[4], prev: b.at(-2)[4], open: t.id === "IXIC", spark: b.slice(-30).map((x) => x[4]), sparkLabel: "30 days", asof: data[t.id].asof, live: true }; });
-await out("home", () => renderHome(font, { quotes, tz, now }));
+await out("home", () => renderHome(font, { quotes, tz, now, bat }));
 for (const t of TICKERS) await out(t.id, () => renderChart(font, { d: { ...t, bars: data[t.id].bars, asof: data[t.id].asof, live: true }, tz, now }));
+
+const t0 = Date.now() - 3600e3;
+const items = [
+  ["BBC", "Blast at Russia’s main nuclear arms research centre kills five, but officials say no radiation leaked"],
+  ["NPR", "Takeaways from a combative Senate hearing for Nvidia CEO Jensen Huang"],
+  ["BBC", "Head of Nobel Peace Prize committee won’t get second term in rare move with global implications"],
+  ["NPR", "Washington state judge halts voter-approved ban on transgender girls in girls school sports"],
+  ["BBC", "Navy commander among four Syrian officers killed in attack in Saudi Arabia"],
+  ["NPR", "Trump signs 63 pardons and commutations, including for drug charges"],
+  ["BBC", "NASA’s Europa Clipper buzzes Earth on its way to Jupiter and its icy moon"],
+  ["NPR", "Café owners in Seoul brace for a cold winter as prices rise — again"],
+  ["BBC", "One more headline that should not fit on the page at all"],
+].map(([source, title], i) => ({ source, title, at: t0 + i * 400e3 }));
+await out("news", () => renderNews(font, { items, tz, now, feeds: "BBC News, NPR", bat }));
+const art = decodePng(readFileSync("/mnt/project-files/kindle-dashboard/cover-longliveasap.png"));
+const track = { ...SAMPLE_TRACK, source: "Last.fm", recent: [{ title: "Goldie", artist: "A$AP Rocky", at: now / 1000 - 300 }, { title: "PMW (All I Really Need)", artist: "A$AP Rocky", at: now / 1000 - 560 }, { title: "Fashion Killa", artist: "A$AP Rocky", at: now / 1000 - 900 }] };
+await out("nowplaying", () => renderNowPlaying(font, { track, art, tz, now, bat }));
+await out("nowplaying-noart", () => renderNowPlaying(font, { track: SAMPLE_TRACK, art: null, tz, now }));
+await out("agents", () => renderAgents(font, { data: { ...SAMPLE_AGENTS, sample: true }, tz, now, bat: { level: 12, charging: true } }));

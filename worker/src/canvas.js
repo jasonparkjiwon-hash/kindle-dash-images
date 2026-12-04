@@ -53,7 +53,7 @@ export class Canvas {
         let t = (px * dx + py * dy) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
         const ex = px - t * dx, ey = py - t * dy, d = Math.sqrt(ex * ex + ey * ey);
         const a = r + 0.5 - d;
-        if (a > 0) { const i = y * this.s + 1 + x; const c = a >= 1 ? 1 : a; if (this.px[i] > v) this.blend(i, v, c); }
+        if (a > 0) this.blend(y * this.s + 1 + x, v, a >= 1 ? 1 : a);
       }
     }
   }
@@ -84,6 +84,63 @@ export class Canvas {
       const half = (up ? r : h - 1 - r) * (size / 2) / h;
       this.rect(Math.round(cx - half), Math.round(cy - h / 2 + r), Math.max(1, Math.round(half * 2)), 1, v);
     }
+  }
+
+  // Filled anti-aliased ellipse (a circle when ry is omitted). The solid middle of each row is a plain fill;
+  // only pixels near the edge get the per-pixel distance test.
+  ellipse(cx, cy, rx, ry = rx, v = 0) {
+    const y0 = Math.max(0, Math.floor(cy - ry - 1)), y1 = Math.min(this.h - 1, Math.ceil(cy + ry + 1));
+    const m = Math.min(rx, ry), S = this.s;
+    const half = (d) => (d >= 1 ? 0 : rx * Math.sqrt(1 - d * d));
+    for (let y = y0; y <= y1; y++) {
+      const ady = Math.abs(y + 0.5 - cy);
+      const outer = half(Math.max(0, ady - 1.5) / ry) + 1.5, inner = half((ady + 1.5) / ry) - 1.5;
+      const xa = Math.max(0, Math.floor(cx - outer)), xb = Math.min(this.w - 1, Math.ceil(cx + outer));
+      const ia = Math.ceil(cx - inner), ib = Math.floor(cx + inner);
+      if (inner > 0 && ib >= ia) this.px.fill(v, y * S + 1 + Math.max(0, ia), y * S + 1 + Math.min(this.w, ib + 1));
+      const dy = (y + 0.5 - cy) / ry;
+      for (let x = xa; x <= xb; x++) {
+        if (inner > 0 && x >= ia && x <= ib) { x = ib; continue; }
+        const dx = (x + 0.5 - cx) / rx;
+        const a = (1 - Math.sqrt(dx * dx + dy * dy)) * m + 0.5;
+        if (a > 0) this.blend(y * S + 1 + x, v, a >= 1 ? 1 : a);
+      }
+    }
+  }
+  circle(cx, cy, r, v = 0) { this.ellipse(cx, cy, r, r, v); }
+  ring(cx, cy, r, t = 4, fill = 255, v = 0) { this.circle(cx, cy, r, v); this.circle(cx, cy, r - t, fill); }
+
+  roundRect(x, y, w, h, r, v = 0) {
+    r = Math.min(r, w / 2, h / 2);
+    this.rect(x + r, y, w - 2 * r, h, v); this.rect(x, y + r, w, h - 2 * r, v);
+    for (const [cx, cy] of [[x + r, y + r], [x + w - r, y + r], [x + r, y + h - r], [x + w - r, y + h - r]]) this.circle(cx, cy, r, v);
+  }
+
+  // Grayscale pixels (Uint8Array, gw x gh) scaled into the box at (x, y, w, h), nearest neighbour.
+  image(gray, gw, gh, x, y, w, h) {
+    x = Math.round(x); y = Math.round(y);
+    for (let r = 0; r < h; r++) {
+      const yy = y + r; if (yy < 0 || yy >= this.h) continue;
+      const sy = Math.min(gh - 1, (r * gh / h) | 0) * gw, row = yy * this.s + 1;
+      for (let c = 0; c < w; c++) {
+        const xx = x + c; if (xx < 0 || xx >= this.w) continue;
+        this.px[row + xx] = Q[gray[sy + Math.min(gw - 1, (c * gw / w) | 0)]];
+      }
+    }
+  }
+
+  // Splits text into lines that fit maxW; the last allowed line ends with "…" if text is left over.
+  wrap(str, key, maxW, maxLines = 99) {
+    const words = clean(str).split(/\s+/).filter(Boolean), lines = [];
+    let line = "";
+    for (let i = 0; i < words.length; i++) {
+      const t = line ? line + " " + words[i] : words[i];
+      if (this.measure(t, key) <= maxW || !line) { line = t; continue; }
+      lines.push(line); line = words[i];
+      if (lines.length === maxLines) { line = ""; lines[maxLines - 1] = ellipsize(this, lines[maxLines - 1] + " " + words.slice(i).join(" "), key, maxW); break; }
+    }
+    if (line) lines.push(this.measure(line, key) > maxW ? ellipsize(this, line, key, maxW) : line);
+    return lines;
   }
 
   measure(str, key) {
@@ -132,6 +189,18 @@ export class Canvas {
     dv.setUint32(0, w); dv.setUint32(4, h); ihdr[8] = 8; ihdr[9] = 0; // 8-bit grayscale
     return concat([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", z), chunk("IEND", new Uint8Array(0))]);
   }
+}
+
+// Replaces characters the glyph set doesn't have with close ASCII ones.
+export function clean(str) {
+  return String(str ?? "").replace(/[\u2018\u2019\u201a\u2032]/g, "’").replace(/[\u201c\u201d\u201e\u2033]/g, (c) => (c === "\u201c" ? "“" : "”"))
+    .replace(/[\u2010-\u2012]/g, "-").replace(/\u2212/g, "-").replace(/[\u00a0\u2000-\u200b\u202f]/g, " ")
+    .normalize("NFC").replace(/[^\x20-\x7e\u00a1-\u00ff·–—‘’“”…•▲▼€₩]/g, "");
+}
+function ellipsize(c, str, key, maxW) {
+  let s = str;
+  while (s.length > 1 && c.measure(s + "…", key) > maxW) s = s.slice(0, -1);
+  return s.replace(/[\s,.;:–—-]+$/, "") + "…";
 }
 
 const CRC = new Uint32Array(256);
