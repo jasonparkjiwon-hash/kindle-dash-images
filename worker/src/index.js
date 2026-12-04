@@ -21,7 +21,7 @@ import { DurableObject } from "cloudflare:workers";
 import fontBin from "./font.bin";
 import hangulBin from "./hangul.bin";
 import { loadFont } from "./canvas.js";
-import { homeHit, HOME_RANGES, lyricLine, renderHome, renderChart, renderMessage, renderNews, renderNowPlaying, renderAgents, SAMPLE_AGENTS } from "./pages.js";
+import { homeHit, HOME_RANGES, lyricLine, lyricSection, renderHome, renderChart, renderMessage, renderNews, renderNowPlaying, renderAgents, SAMPLE_AGENTS } from "./pages.js";
 import { TICKERS, tickerById, quote, daily, timeIn } from "./data.js";
 import { headlines, nowPlaying, cover, lyrics, DEFAULT_FEEDS } from "./feeds.js";
 import { controlPage } from "./control.js";
@@ -252,7 +252,7 @@ export class Dash extends DurableObject {
       // Where the song is now: Spotify's position plus the time since it was read.
       const pos = track.progress != null ? track.progress + (track.playing ? Date.now() - track.fetchedAt : 0) : null;
       const { fetchedAt, progress, ...shown } = track;
-      key = JSON.stringify([page, tz, minute, batKey, shown, !!art, lyr ? [lyr.lines.length, lyricLine(lyr, pos, track.duration)] : null]);
+      key = JSON.stringify([page, tz, minute, batKey, shown, !!art, lyr ? [lyr.lines.length, lyricSection(font, lyr, lyricLine(lyr, pos, track.duration))] : null]);
       draw = () => renderNowPlaying(font, { track, art, tz, now, bat, lyr, pos });
     } else if (page === "agents") {
       const data = this.state.agents || { ...SAMPLE_AGENTS, sample: true };

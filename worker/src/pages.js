@@ -240,27 +240,45 @@ export function renderNews(font, { items, tz, now, feeds, footer, bat }) {
 }
 
 // ---------- now playing ----------
-// Lyrics fill the space under the song details. With timestamps, the line being sung is bold and
-// the window keeps two earlier lines above it; without, the window follows a guess from the song's position.
-function drawLyrics(c, lyr, top, idx) {
-  c.rect(M, top, W - 2 * M, 3); top += 50;
-  if (lyr.instrumental) { c.text("Instrumental", M, top + 10, "r30", GRAY); return; }
-  const LH = 56, bottom = H - 80, rows = Math.floor((bottom - top) / LH) + 1, maxW = W - 2 * M;
-  const lines = lyr.lines;
-  let start = Math.max(0, (idx < 0 ? 0 : idx) - 2);
-  // Skip blank lines at the start of the window.
-  while (start < lines.length - 1 && !lines[start].s) start++;
-  let y = top, row = 0;
-  for (let i = start; i < lines.length && row < rows; i++) {
-    const l = lines[i];
-    if (!l.s) { if (row > 0) { y += LH / 2; row += 0.5; } continue; } // verse break
-    const cur = lyr.synced && i === idx, key = cur ? "b36" : "r36";
-    const v = lyr.synced && idx >= 0 && i < idx ? GRAY : 0;
-    for (const part of c.wrap(l.s, key, maxW, 2)) {
-      if (row >= rows) break;
-      c.text(part, M, y, key, v); y += LH; row++;
-    }
-  }
+// Lyrics sit under the song details in two columns, read down the left column then the right.
+// They are split into sections that fill both columns; the page shows the section holding the line
+// being sung and only changes when the song reaches the next section (no per-line highlight).
+const LYR_TOP = 190 + 560 + 34, LYR_LH = 52, LYR_GAP = 40, LYR_KEY = "r30";
+const lyrPages = new WeakMap();
+export function lyricSections(font, lyr) {
+  if (lyrPages.has(lyr)) return lyrPages.get(lyr);
+  const c = new Canvas(1, 1, font), top = LYR_TOP + 50, rows = Math.floor((H - 80 - top) / LYR_LH) + 1;
+  const colW = (W - 2 * M - LYR_GAP) / 2, pages = [];
+  let page = null, col = 0, row = 0;
+  const fresh = () => { page = { first: 0, cols: [[], []] }; pages.push(page); col = 0; row = 0; };
+  (lyr.lines || []).forEach((l, i) => {
+    if (!l.s) { if (page && row > 0) row += 0.5; if (page && row > 0 && row < rows) page.cols[col].push(null); return; }
+    const parts = c.wrap(l.s, LYR_KEY, colW, 2), more = parts.length > 1 ? c.wrap(parts.slice(1).join(" "), LYR_KEY, colW - 30, 1) : [];
+    if (more.length) parts.splice(1, parts.length - 1, ...more);
+    if (!page) { fresh(); page.first = i; }
+    if (row + parts.length > rows) { if (col === 0) { col = 1; row = 0; } else { fresh(); page.first = i; } }
+    parts.forEach((p, j) => { page.cols[col].push({ t: p, x: j ? 30 : 0 }); row++; }); // indent a wrapped line's second half
+  });
+  pages.forEach((p, k) => (p.last = k + 1 < pages.length ? pages[k + 1].first - 1 : Infinity));
+  lyrPages.set(lyr, pages);
+  return pages;
+}
+export function lyricSection(font, lyr, idx) {
+  const pages = lyricSections(font, lyr);
+  const k = pages.findIndex((p) => idx <= p.last);
+  return k < 0 ? Math.max(0, pages.length - 1) : k;
+}
+function drawLyrics(c, lyr, idx) {
+  let y0 = LYR_TOP;
+  c.rect(M, y0, W - 2 * M, 3); y0 += 50;
+  if (lyr.instrumental) { c.text("Instrumental", M, y0 + 10, "r30", GRAY); return; }
+  const pages = lyricSections(c.font, lyr), page = pages[lyricSection(c.font, lyr, idx)];
+  if (!page) return;
+  const colW = (W - 2 * M - LYR_GAP) / 2;
+  page.cols.forEach((lines, k) => {
+    let y = y0;
+    for (const t of lines) { if (t === null) { y += LYR_LH / 2; continue; } c.text(t.t, M + k * (colW + LYR_GAP) + t.x, y, LYR_KEY); y += LYR_LH; }
+  });
 }
 // Index of the lyric line being sung (synced lyrics), or a rough guess from how far into the song it is.
 export function lyricLine(lyr, pos, duration) {
@@ -277,19 +295,19 @@ export function renderNowPlaying(font, { track, art, tz, now, bat, lyr, pos }) {
     : track.playing === false && track.at ? `Last played ${ago(nowSec - track.at)}` : track.playing === false ? "Paused" : "Playing now";
   const footer = () => { c.text(track.source === "sample" ? "Sample track. Connect ListenBrainz or set it from your phone." : `From ${track.source}`, M, H - 34, "r22", GRAY); battery(c, bat); return c; };
   if (lyr?.lines?.some((l) => l.s) || lyr?.instrumental) {
-    // With lyrics: a smaller cover on the left, the song beside it, and the lyrics filling the rest.
-    const S = 380, ax = M, ay = 190, rx = M + S + 36, rw = W - M - rx;
+    // With lyrics: a large cover on the left, the song beside it, and two columns of lyrics below.
+    const S = 560, ax = M, ay = 190, rx = M + S + 40, rw = W - M - rx;
     if (art) { c.image(art.gray, art.w, art.h, ax, ay, S, S); c.box(ax - 3, ay - 3, S + 6, S + 6, 3); }
-    else { c.rect(ax, ay, S, S, 238); c.box(ax, ay, S, S, 3); c.circle(ax + S / 2, ay + S / 2, 90, 0); c.circle(ax + S / 2, ay + S / 2, 24, 238); }
-    const tKey = c.fit(track.title, ["b64", "b44"], rw * 2);
-    const lh = tKey === "b64" ? 70 : 52, tl = c.wrap(track.title, tKey, rw, 3);
+    else { c.rect(ax, ay, S, S, 238); c.box(ax, ay, S, S, 3); c.circle(ax + S / 2, ay + S / 2, 130, 0); c.circle(ax + S / 2, ay + S / 2, 34, 238); }
+    const tKey = c.fit(track.title, ["b64", "b44"], rw * 3);
+    const lh = tKey === "b64" ? 70 : 52, tl = c.wrap(track.title, tKey, rw, 4);
     let y = ay + (tKey === "b64" ? 52 : 40);
-    tl.forEach((l, i) => c.text(l, rx, y + i * lh, tKey)); y += (tl.length - 1) * lh + 52;
-    c.text(c.wrap(track.artist, "r30", rw, 1)[0] || "", rx, y, "r30"); y += 44;
-    const album = track.album && c.wrap(track.album, "r26", rw, 1)[0];
-    if (album) { c.text(album, rx, y, "r26", GRAY); y += 40; }
+    tl.forEach((l, i) => c.text(l, rx, y + i * lh, tKey)); y += (tl.length - 1) * lh + 56;
+    for (const l of c.wrap(track.artist, "r30", rw, 2)) { c.text(l, rx, y, "r30"); y += 42; }
+    y += 4;
+    for (const l of track.album ? c.wrap(track.album, "r26", rw, 2) : []) { c.text(l, rx, y, "r26", GRAY); y += 38; }
     c.text(status, rx, Math.max(y + 10, ay + S - 6), "b26");
-    drawLyrics(c, lyr, ay + S + 34, lyricLine(lyr, pos, track.duration));
+    drawLyrics(c, lyr, lyricLine(lyr, pos, track.duration));
     return footer();
   }
   const S = 640, cx = (W - S) / 2, cy = 200;
