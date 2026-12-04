@@ -10,7 +10,7 @@ import { TICKERS } from "../src/data.js";
 const font = loadFont(readFileSync(new URL("../src/font.bin", import.meta.url)));
 const data = Object.fromEntries(TICKERS.map((t) => [t.id, JSON.parse(readFileSync(new URL(`../../data/${t.id}.json`, import.meta.url)))]));
 mkdirSync(new URL("./out/", import.meta.url), { recursive: true });
-const bat = { level: 84, charging: false };
+const bat = { level: 84, charging: false, ip: "192.168.1.142" };
 const now = new Date(), tz = process.env.TZ_NAME || "Asia/Seoul";
 
 async function out(name, fn) {
