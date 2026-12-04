@@ -27,7 +27,7 @@ function unescape(s) {
 }
 const tag = (xml, t) => { const m = xml.match(new RegExp(`<${t}[^>]*>([\\s\\S]*?)</${t}>`, "i")); return m ? unescape(m[1]) : ""; };
 
-export async function headlines(env, n = 10) {
+export async function headlines(env, n = 15) {
   const feeds = (env.NEWS_FEEDS || DEFAULT_FEEDS).split(",").map((f) => f.split("|")).filter((f) => f[1]);
   const lists = await Promise.all(feeds.map(([source, url]) => cached(url, 600, async () => {
     const r = await fetch(url, { headers: { "User-Agent": UA } });

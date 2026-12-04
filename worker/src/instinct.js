@@ -10,7 +10,7 @@
 //     {"symbol": "^KS11", "name": "KOSPI"},                          live price from Yahoo
 //     {"symbol": "005930.KS", "name": "Samsung", "price": 71200, "change_pct": -1.2}   Instinct's own numbers
 //   ],
-//   "headlines": [                       up to 12, most important first; replaces the list
+//   "headlines": [                       up to 15; the page sorts them newest first; replaces the list
 //     {"title": "…", "source": "Reuters", "topic": "Markets", "url": "https://…", "at": "2026-12-04T10:05:00Z"}
 //   ],
 //   "inbox": [                           up to 20, what needs Jason today, most important first; replaces the list
@@ -24,7 +24,7 @@
 // }
 // Any part can be sent on its own; the others are kept.
 
-export const MAX_STOCKS = 6, MAX_HEADLINES = 12, MAX_INBOX = 20;
+export const MAX_STOCKS = 6, MAX_HEADLINES = 15, MAX_INBOX = 20;
 export const HEADLINES_FRESH_H = 24; // after this long without an update, News falls back to the RSS feeds
 
 const str = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
