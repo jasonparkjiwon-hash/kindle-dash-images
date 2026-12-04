@@ -283,6 +283,20 @@ function drawLyrics(c, lyr, idx) {
     for (const t of lines) { if (t === null) { y += LYR_LH / 2; continue; } c.text(t.t, M + k * (colW + LYR_GAP) + t.x, y, LYR_KEY); y += LYR_LH; }
   });
 }
+// A static, decorative soundwave filling the space under the song details. Bar heights come
+// from the title, so each song gets its own shape and it never changes between refreshes.
+function soundwave(c, x, y, w, h, seed) {
+  if (h < 60) return;
+  let r = 2166136261;
+  for (const ch of seed) r = Math.imul(r ^ ch.codePointAt(0), 16777619);
+  const rnd = () => ((r = Math.imul(r ^ (r >>> 15), 2246822507) ^ Math.imul(r ^ (r >>> 13), 3266489909)) >>> 0) / 4294967296;
+  const BW = 8, GAP = 6, n = Math.floor((w + GAP) / (BW + GAP)), mid = y + h / 2;
+  for (let i = 0; i < n; i++) {
+    const env = Math.sin(Math.PI * (i + 0.5) / n) * 0.7 + 0.3; // taller in the middle
+    const bh = Math.max(6, Math.round(h * env * (0.25 + 0.75 * rnd())));
+    c.rect(x + i * (BW + GAP), Math.round(mid - bh / 2), BW, bh, 0);
+  }
+}
 // Index of the lyric line being sung (synced lyrics), or a rough guess from how far into the song it is.
 export function lyricLine(lyr, pos, duration) {
   if (!lyr?.lines?.length || pos == null) return -1;
@@ -309,6 +323,7 @@ export function renderNowPlaying(font, { track, art, tz, now, bat, lyr, pos }) {
     for (const l of c.wrap(track.artist, "r30", rw, 2)) { c.text(l, rx, y, "r30"); y += 42; }
     y += 4;
     for (const l of track.album ? c.wrap(track.album, "r26", rw, 2) : []) { c.text(l, rx, y, "r26", GRAY); y += 38; }
+    soundwave(c, rx, y + 10, rw, ay + S - 50 - (y + 10), track.title || "");
     c.text(status, rx, Math.max(y + 10, ay + S - 6), "b26");
     drawLyrics(c, lyr, lyricLine(lyr, pos, track.duration));
     return footer();
