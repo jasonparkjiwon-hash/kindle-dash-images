@@ -6,7 +6,8 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "test": "node test/render-local.mjs",
-    "build-font": "node tools/build-font.mjs"
+    "build-font": "node tools/build-font.mjs",
+    "build-hangul": "node tools/build-hangul.mjs"
   },
   "devDependencies": {
     "wrangler": "4.165.0"
