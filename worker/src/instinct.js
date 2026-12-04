@@ -15,7 +15,9 @@
 //   ],
 //   "inbox": [                           up to 20, what needs Jason today, most important first; replaces the list
 //     {"title": "Reply to Mina about Friday", "source": "Email", "from": "Mina Lee", "at": "2026-12-04T15:00:00+09:00",
-//      "note": "she asked twice", "urgent": true}
+//      "note": "she asked twice", "urgent": true, "status": "todo"}
+//                                        status: "todo" (needs him, the default), "done" or "fyi"; todo fills the top
+//                                        half of the page, done and FYI the bottom half
 //   ],                                   source is free text: Email, Calendar, Reminders, Vault, "You said", …
 //                                        at = when it happens or is due (optional); [] means nothing needs him
 //   "clear": "stocks" | "headlines" | "inbox" | "all"   go back to the built-in tickers / RSS feeds / an empty inbox
@@ -70,7 +72,7 @@ export function parseFeed(d) {
   if (d.inbox != null) {
     if (!Array.isArray(d.inbox)) throw new Error("inbox must be a list");
     out.inbox = d.inbox.slice(0, MAX_INBOX).map((x) => (typeof x === "string" ? { title: x } : x || {}))
-      .map((x) => ({ title: str(x.title || x.subject, 200), source: str(x.source, 20), from: str(x.from, 40), note: str(x.note, 120),
+      .map((x) => ({ title: str(x.title || x.subject, 200), status: ["done", "fyi"].includes(String(x.status).toLowerCase()) ? String(x.status).toLowerCase() : "todo", source: str(x.source, 20), from: str(x.from, 40), note: str(x.note, 120),
         at: when(x.at || x.due || x.start), allDay: !!x.all_day || !!x.allDay, urgent: !!x.urgent || x.priority === "high" }))
       .filter((x) => x.title);
   }

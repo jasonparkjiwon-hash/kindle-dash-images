@@ -56,8 +56,14 @@ const inbox = [
   { title: "Review the news radar config after two weeks of links", source: "Vault", note: "memory/projects/News radar", at: h(26) },
   { title: "Flight to Seoul: check in opens", source: "Email", from: "Korean Air", at: h(80) },
   { title: "Sign the lease renewal before the agent's deadline and send the scan back", source: "Email", from: "Juba Homes", note: "PDF attached, two pages to sign", at: h(5) },
-  { title: "Tenth item that should not fit", source: "Email" }, { title: "Eleventh", source: "Email" },
-].map((x) => ({ from: "", note: "", allDay: false, urgent: false, ...x }));
+  { title: "Tenth item that should not fit", source: "Email" },
+  { title: "Booked the Seoul hotel for 18–22 Dec", source: "Instinct", note: "Lotte City Hotel Mapo", status: "done" },
+  { title: "Cancelled the unused Disney+ subscription", source: "Email", status: "done" },
+  { title: "Package from Coupang arrives tomorrow", source: "Email", from: "Coupang", status: "fyi" },
+  { title: "KOSPI closed up 3.2% on chip stocks", source: "News radar", status: "fyi" },
+  { title: "Mina moved dinner to 8 pm", source: "Messages", status: "fyi" },
+  { title: "Paid the October card bill", source: "Bank", status: "done" },
+].map((x) => ({ from: "", note: "", allDay: false, urgent: false, status: "todo", ...x }));
 await out("inbox", () => renderInbox(font, { data: { items: inbox, at: now.getTime() - 600e3 }, tz, now, bat: { level: 12, charging: true } }));
 await out("inbox-empty", () => renderInbox(font, { data: { items: [], at: now.getTime() - 26 * 3600e3 }, tz, now, bat }));
 await out("inbox-waiting", () => renderInbox(font, { data: null, tz, now, bat }));
@@ -76,5 +82,10 @@ const radar = [
   ["FT", "Samsung wins HBM4 qualification for Nvidia’s next accelerator"],
   ["Foreign Affairs", "The new geopolitics of undersea cables"],
   ["Quanta", "A decades-old conjecture about prime gaps falls"],
-].map(([source, title], i) => ({ source, title, topic: ["AI", "Korea", "Markets", "Geopolitics", "Science"][i], at: Date.now() - (i + 1) * 900e3 }));
+  ["Bloomberg", "Treasury yields climb as traders pare bets on a January rate cut after strong payrolls"],
+  ["Stratechery", "The economics of inference are changing faster than the hyperscalers' capex plans"],
+  ["Yonhap", "SK하이닉스, 4분기 HBM 출하량 사상 최대 전망"],
+  ["War on the Rocks", "What the Red Sea campaign taught navies about cheap drones and expensive missiles"],
+  ["Science", "A new malaria vaccine cuts infections by three quarters in a large trial in Burkina Faso"],
+].map(([source, title], i) => ({ source, title, topic: ["AI", "Korea", "Markets", "Geopolitics", "Science", "Markets", "AI", "Korea", "Geopolitics", "Science"][i], at: Date.now() - (i + 1) * 900e3 }));
 await out("news-instinct", () => renderNews(font, { items: radar, tz, now, footer: "Instinct news radar · updated 14:02", bat }));

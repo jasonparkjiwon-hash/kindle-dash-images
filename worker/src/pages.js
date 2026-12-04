@@ -215,30 +215,27 @@ export function renderNews(font, { items, tz, now, feeds, footer, bat }) {
   header(c, "Headlines", now, tz);
   if (!items.length) { c.text("No headlines right now.", M, 300, "b44"); c.text("The news feeds didn't answer; trying again soon.", M, 360, "r30", GRAY); battery(c, bat); return c; }
   const nowSec = now.getTime() / 1000, [top, ...rest] = items;
-  // lead story: topic (from Instinct), then the source tag and age
+  // One small line over each story: TOPIC · Source · age. Headlines run the full width so ten fit.
+  const meta = (it, y, key) => {
+    let x = M;
+    if (it.topic) x += c.text(it.topic.toUpperCase(), x, y, key === "r26" ? "b26" : "r22", 0);
+    const rest = [it.source, it.at ? ago(nowSec - it.at / 1000) : ""].filter(Boolean).join(" · ");
+    c.text((it.topic ? " · " : "") + rest, x, y, key, GRAY);
+  };
   let y = 205;
-  if (top.topic) { c.text(top.topic.toUpperCase(), M, y + 26, "b26", GRAY); y += 46; }
-  const tagW = c.measure(top.source, "b26") + 24;
-  c.rect(M, y, tagW, 40); c.text(top.source, M + 12, y + 30, "b26", 255);
-  if (top.at) c.text(ago(nowSec - top.at / 1000), M + tagW + 16, y + 30, "r26", GRAY);
-  y += 110;
-  for (const line of c.wrap(top.title, "b64", W - 2 * M, top.topic ? 2 : 3)) { c.text(line, M, y, "b64"); y += 74; }
-  y += 6; c.rect(M, y - 30, W - 2 * M, 4);
-  // the rest, as rows: topic, source and age on the left, headline on the right
-  const colX = M + 200, colW = W - M - colX;
-  for (const it of rest) {
-    const lines = c.wrap(it.title, "b36", colW, 2);
-    const topic = it.topic ? c.wrap(it.topic.toUpperCase(), "r22", colX - M - 20, 1)[0] : "";
-    const src = c.wrap(it.source, "b26", colX - M - 20, 2); // long outlet names ("Foreign Affairs") take two lines
-    const left = (topic ? 28 : 0) + src.length * 30 + (it.at ? 32 : 0);
-    const hgt = 30 + Math.max(lines.length * 46, left + 6) + 26;
-    if (y + hgt > H - 80) break;
-    let ly = y + 36;
-    if (topic) { c.text(topic, M, ly - 6, "r22", GRAY); ly += 28; }
-    src.forEach((l, i) => c.text(l, M, ly + i * 30, "b26", 51));
-    if (it.at) c.text(ago(nowSec - it.at / 1000), M, ly + (src.length - 1) * 30 + 32, "r22", GRAY);
-    lines.forEach((l, i) => c.text(l, colX, y + 38 + i * 46, "b36"));
-    y += hgt; c.rect(M, y - 14, W - 2 * M, 2, LIGHT);
+  meta(top, y + 26, "r26"); y += 96;
+  for (const line of c.wrap(top.title, "b44", W - 2 * M, 2)) { c.text(line, M, y, "b44"); y += 54; }
+  c.rect(M, y - 22, W - 2 * M, 4); y += 4;
+  // Spread spare room between the first nine rows (up to 14 px each), so ten stories always come first.
+  const rows = rest.slice(0, 9).map((it) => ({ it, lines: c.wrap(it.title, "b30", W - 2 * M, 2) }));
+  const need = rows.reduce((t, r) => t + 52 + r.lines.length * 38, 0);
+  const pad = rows.length ? Math.max(0, Math.min(14, Math.floor((H - 70 - y - need) / rows.length))) : 0;
+  for (const { it, lines } of rows) {
+    const hgt = 32 + lines.length * 38 + 20 + pad;
+    if (y + hgt > H - 70) break;
+    meta(it, y + 22 + pad / 2, "r22");
+    lines.forEach((l, i) => c.text(l, M, y + 60 + pad / 2 + i * 38, "b30"));
+    y += hgt; c.rect(M, y - 6, W - 2 * M, 2, LIGHT);
   }
   c.text(footer || `${feeds} · refreshes every 10 min`, M, H - 34, "r22", GRAY);
   battery(c, bat);
@@ -342,32 +339,54 @@ export function renderInbox(font, { data, tz, now, bat }) {
     c.text("Instinct fills this page with what needs you today.", M, 360, "r30", GRAY);
     battery(c, bat); return c;
   }
-  if (!items.length) {
-    c.text("Nothing needs you right now.", M, 300, "b44");
-    c.text(`Instinct checked at ${timeIn(data.at / 1000, tz)}.`, M, 360, "r30", GRAY);
-  } else {
-    const urgent = items.filter((x) => x.urgent).length;
-    c.text(`${items.length} ${items.length === 1 ? "thing needs" : "things need"} you`, M, 222, "b36");
-    if (urgent) { const t = `${urgent} urgent`, w = c.measure(t, "b26") + 24; c.rect(W - M - w, 192, w, 40); c.text(t, W - M - 12, 222, "b26", 255, "right"); }
-    const colX = M + 210, colW = W - M - colX;
-    let y = 262, shown = 0;
-    for (const it of items) {
-      const lines = c.wrap(it.title, "b36", colW, 2);
-      const meta = [it.from, it.note].filter(Boolean).join(" · ");
-      const metaLine = meta ? c.wrap(meta, "r26", colW, 1)[0] : "";
-      const wl = whenLabel(it, now, tz), x0 = M + (it.urgent ? 24 : 0);
-      const hgt = Math.max(24 + lines.length * 46 + (metaLine ? 38 : 0), wl && it.source ? 92 : 0) + 22;
-      if (y + hgt > H - 120 && shown < items.length - 1) break;
-      if (it.urgent) c.rect(M, y + 10, 8, hgt - 30, 0);
-      if (wl) c.text(wl, x0, y + 42, wl === "Overdue" ? "b30" : "b36");
-      if (it.source) c.text(c.wrap(it.source, "r22", colX - x0 - 16, 1)[0], x0, y + (wl ? 76 : 42), "r22", GRAY);
-      lines.forEach((l, i) => c.text(l, colX, y + 42 + i * 46, "b36"));
-      if (metaLine) c.text(metaLine, colX, y + 42 + lines.length * 46 - 4, "r26", 51);
-      y += hgt; shown++;
-      c.rect(M, y - 12, W - 2 * M, 2, LIGHT);
-    }
-    if (shown < items.length) c.text(`+ ${items.length - shown} more`, M, y + 34, "b30", GRAY);
+  // Top half: what needs you. Bottom half: what got done and FYI (Jason, 2026-12-04).
+  const todo = items.filter((x) => x.status !== "done" && x.status !== "fyi");
+  const later = items.filter((x) => x.status === "done" || x.status === "fyi");
+  const MID = 900, colX = M + 210, colW = W - M - colX;
+
+  const urgent = todo.filter((x) => x.urgent).length;
+  c.text(todo.length ? `Needs you · ${todo.length}` : "Needs you", M, 222, "b36");
+  if (urgent) { const t = `${urgent} urgent`, w = c.measure(t, "b26") + 24; c.rect(W - M - w, 192, w, 40); c.text(t, W - M - 12, 222, "b26", 255, "right"); }
+  let y = 250, shown = 0;
+  if (!todo.length) c.text("Nothing needs you right now.", M, 300, "r36", GRAY);
+  for (const it of todo) {
+    const lines = c.wrap(it.title, "b36", colW, 2);
+    const meta = [it.from, it.note].filter(Boolean).join(" · ");
+    const metaLine = meta ? c.wrap(meta, "r26", colW, 1)[0] : "";
+    const wl = whenLabel(it, now, tz), x0 = M + (it.urgent ? 24 : 0);
+    const hgt = Math.max(24 + lines.length * 46 + (metaLine ? 38 : 0), wl && it.source ? 92 : 0) + 22;
+    if (y + hgt > MID - 50) break;
+    if (it.urgent) c.rect(M, y + 10, 8, hgt - 30, 0);
+    if (wl) c.text(wl, x0, y + 42, wl === "Overdue" ? "b30" : "b36");
+    if (it.source) c.text(c.wrap(it.source, "r22", colX - x0 - 16, 1)[0], x0, y + (wl ? 76 : 42), "r22", GRAY);
+    lines.forEach((l, i) => c.text(l, colX, y + 42 + i * 46, "b36"));
+    if (metaLine) c.text(metaLine, colX, y + 42 + lines.length * 46 - 4, "r26", 51);
+    y += hgt; shown++;
+    c.rect(M, y - 12, W - 2 * M, 2, LIGHT);
   }
+  if (shown < todo.length) c.text(`+ ${todo.length - shown} more`, M, y + 30, "b30", GRAY);
+
+  // bottom half: done (struck through, gray) and FYI, one line each
+  const nDone = later.filter((x) => x.status === "done").length, nFyi = later.length - nDone;
+  c.rect(M, MID, W - 2 * M, 5);
+  c.text([nDone && `Done · ${nDone}`, nFyi && `FYI · ${nFyi}`].filter(Boolean).join("   ") || "Done and FYI", M, MID + 62, "b36");
+  y = MID + 90; shown = 0;
+  if (!later.length) c.text("Nothing yet.", M, MID + 140, "r36", GRAY);
+  const ordered = [...later.filter((x) => x.status === "fyi"), ...later.filter((x) => x.status === "done")];
+  for (const it of ordered) {
+    const done = it.status === "done", hgt = 64;
+    if (y + hgt > H - 76) break;
+    const tag = done ? "Done" : "FYI";
+    c.text(tag, M, y + 34, "b26", done ? GRAY : 0);
+    if (it.source) c.text(c.wrap(it.source, "r22", colX - M - 90, 1)[0], M + 80, y + 34, "r22", GRAY);
+    const txt = c.wrap([it.title, it.note || it.from].filter(Boolean).join(" · "), "r30", colW, 1)[0];
+    c.text(txt, colX, y + 36, "r30", done ? GRAY : 0);
+    if (done) c.rect(colX, y + 24, Math.min(c.measure(c.wrap(it.title, "r30", colW, 1)[0], "r30"), colW), 2, GRAY);
+    y += hgt; shown++;
+    c.rect(M, y - 8, W - 2 * M, 2, LIGHT);
+  }
+  if (shown < ordered.length) c.text(`+ ${ordered.length - shown} more`, M, y + 30, "b26", GRAY);
+
   const stale = nowMs - data.at > 24 * 3600e3;
   c.text(stale ? `From Instinct · not updated since ${dateIn(new Date(data.at), tz)} ${timeIn(data.at / 1000, tz)}` : `From Instinct · updated ${timeIn(data.at / 1000, tz)}`, M, H - 34, "r22", stale ? 0 : GRAY);
   battery(c, bat);
