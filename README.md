@@ -19,7 +19,7 @@ Price data: Yahoo Finance. Snapshot only; not investment advice.
 
 ## Samples
 
-`samples/` holds static layout mockups (`dashboard.png`, `news.png`, `nowplaying.png`). The workflow doesn't redraw them, but keeps them on every run.
+`samples/` holds static layout mockups (`dashboard.png`, `news.png`, `nowplaying.png`, `agents.png`). The workflow doesn't redraw them, but keeps them on every run.
 
 ## Run it on the Kindle with no computer
 
