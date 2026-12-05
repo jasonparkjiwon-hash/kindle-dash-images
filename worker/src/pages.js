@@ -333,21 +333,35 @@ export function renderNews(font, { items, tz, now, feeds, footer, bat }) {
 // Lyrics sit under the song details in two columns, read down the left column then the right.
 // They are split into sections that fill both columns; the page shows the section holding the line
 // being sung and only changes when the song reaches the next section (no per-line highlight).
-const LYR_TOP = 190 + 560 + 34, LYR_LH = 52, LYR_GAP = 40, LYR_KEY = "r30";
+const NP_S = 672, LYR_TOP = 190 + NP_S + 34, LYR_LH = 60, LYR_GAP = 40, LYR_KEY = "r36", LYR_SPAN = 30000; // a section covers up to about 30 s of the song
 const lyrPages = new WeakMap();
 export function lyricSections(font, lyr) {
   if (lyrPages.has(lyr)) return lyrPages.get(lyr);
+  // Sections of about LYR_SPAN of the song (synced lyrics), or as many lines as fit, each split evenly
+  // over the two columns (left column first). The page changes when the song reaches the next section.
   const c = new Canvas(1, 1, font), top = LYR_TOP + 50, rows = Math.floor((H - 80 - top) / LYR_LH) + 1;
-  const colW = (W - 2 * M - LYR_GAP) / 2, pages = [];
-  let page = null, col = 0, row = 0;
-  const fresh = () => { page = { first: 0, cols: [[], []] }; pages.push(page); col = 0; row = 0; };
+  const colW = (W - 2 * M - LYR_GAP) / 2, secs = [];
+  let sec = null;
   (lyr.lines || []).forEach((l, i) => {
-    if (!l.s) { if (page && row > 0) row += 0.5; if (page && row > 0 && row < rows) page.cols[col].push(null); return; }
+    if (!l.s) { if (sec && sec.items.length) sec.items.push(null); return; }
     const parts = c.wrap(l.s, LYR_KEY, colW, 2), more = parts.length > 1 ? c.wrap(parts.slice(1).join(" "), LYR_KEY, colW - 30, 1) : [];
     if (more.length) parts.splice(1, parts.length - 1, ...more);
-    if (!page) { fresh(); page.first = i; }
-    if (row + parts.length > rows) { if (col === 0) { col = 1; row = 0; } else { fresh(); page.first = i; } }
-    parts.forEach((p, j) => { page.cols[col].push({ t: p, x: j ? 30 : 0 }); row++; }); // indent a wrapped line's second half
+    const used = sec ? sec.items.reduce((n, it) => n + (it ? it.length : 0.5), 0) : 0;
+    const late = lyr.synced && sec && l.t - sec.t0 > LYR_SPAN;
+    if (!sec || late || used + parts.length > 2 * rows - 1) { sec = { first: i, t0: l.t || 0, items: [] }; secs.push(sec); }
+    sec.items.push(parts.map((t, j) => ({ t, x: j ? 30 : 0 })));
+  });
+  const pages = secs.map((sc) => {
+    while (sc.items.length && sc.items.at(-1) === null) sc.items.pop();
+    const total = sc.items.reduce((n, it) => n + (it ? it.length : 0), 0), cols = [[], []];
+    let col = 0, row = 0;
+    for (const it of sc.items) {
+      if (it === null) { if (row > 0) cols[col].push(null); continue; }
+      if (col === 0 && row > 0 && (row + it.length > Math.ceil(total / 2) || row + it.length > rows)) { col = 1; row = 0; }
+      for (const p of it) { cols[col].push(p); row++; }
+    }
+    for (const cl of cols) while (cl.length && cl[0] === null) cl.shift();
+    return { first: sc.first, cols };
   });
   pages.forEach((p, k) => (p.last = k + 1 < pages.length ? pages[k + 1].first - 1 : Infinity));
   lyrPages.set(lyr, pages);
@@ -365,9 +379,13 @@ function drawLyrics(c, lyr, idx) {
   const pages = lyricSections(c.font, lyr), page = pages[lyricSection(c.font, lyr, idx)];
   if (!page) return;
   const colW = (W - 2 * M - LYR_GAP) / 2;
+  // centre the section in the space under the rule
+  const hOf = (cl) => cl.reduce((h, t) => h + (t === null ? LYR_LH / 2 : LYR_LH), 0);
+  const blockH = Math.max(...page.cols.map(hOf)), room = H - 80 - (y0 - 36);
+  y0 += Math.max(0, Math.floor((room - blockH) / 2) - 10);
   page.cols.forEach((lines, k) => {
     let y = y0;
-    for (const t of lines) { if (t === null) { y += LYR_LH / 2; continue; } c.text(t.t, M + k * (colW + LYR_GAP) + t.x, y, LYR_KEY); y += LYR_LH; }
+    for (const t of lines) { if (t === null) { y += LYR_LH / 2; continue; } if (y > H - 70) break; c.text(t.t, M + k * (colW + LYR_GAP) + t.x, y, LYR_KEY); y += LYR_LH; }
   });
 }
 // A static, decorative soundwave filling the space under the song details: a dense recorded-audio
@@ -425,7 +443,7 @@ export function renderNowPlaying(font, { track, art, tz, now, bat, lyr, pos }) {
   const footer = () => { c.text(track.source === "sample" ? "Sample track. Connect ListenBrainz or set it from your phone." : `From ${track.source}`, M, H - 34, "r22", GRAY); battery(c, bat); return c; };
   if (lyr?.lines?.some((l) => l.s) || lyr?.instrumental) {
     // With lyrics: a large cover on the left, the song beside it, and two columns of lyrics below.
-    const S = 560, ax = M, ay = 190, rx = M + S + 40, rw = W - M - rx;
+    const S = NP_S, ax = M, ay = 190, rx = M + S + 40, rw = W - M - rx;
     if (art) { c.image(art.gray, art.w, art.h, ax, ay, S, S); c.box(ax - 3, ay - 3, S + 6, S + 6, 3); }
     else { c.rect(ax, ay, S, S, 238); c.box(ax, ay, S, S, 3); c.circle(ax + S / 2, ay + S / 2, 130, 0); c.circle(ax + S / 2, ay + S / 2, 34, 238); }
     const tKey = c.fit(track.title, ["b64", "b44"], rw * 3);
