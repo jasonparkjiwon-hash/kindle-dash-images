@@ -17,6 +17,11 @@ sed -i -e "s|^INTERVAL=15\$|INTERVAL=5|" -e "s|^INTERVAL=15[ #].*|INTERVAL=5    
 sed -i -e "s|^FULL_EVERY=1\$|FULL_EVERY=20|" -e "s|^FULL_EVERY=1[ #].*|FULL_EVERY=20    # new images draw without the black flash; every Nth one flashes to clear ghosting (1 = always flash)|" \
   -e "s|^SWIPE_FULL_EVERY=5\$|SWIPE_FULL_EVERY=10|" -e "s|^SWIPE_FULL_EVERY=5[ #]\(.*\)|SWIPE_FULL_EVERY=10 \1|" "$D/config"
 sed -i -e "s|^REDRAW_EVERY=1800\$|REDRAW_EVERY=0|" -e "s|^REDRAW_EVERY=1800[ #].*|REDRAW_EVERY=0   # repaint the same image every N seconds (0 = never: the screen only changes when the image does)|" "$D/config"
+# The Sleep page (a full-screen picture, Wi-Fi off) comes after the Inbox. KDASH_SLEEP=0 leaves it out.
+if [ "${KDASH_SLEEP:-1}" = 1 ] && grep -q '^SWIPE_PAGES=' "$D/config" && ! grep -q '^SWIPE_PAGES=[^#]*sleep' "$D/config"; then
+  sed -i 's|^SWIPE_PAGES="\([^"]*\)"|SWIPE_PAGES="\1 sleep"|' "$D/config" && echo "Added the Sleep page after the last page."
+fi
+grep -q '^SLEEP_WIFI_OFF=' "$D/config" || echo "SLEEP_WIFI_OFF=1 # Sleep page: 1 = Wi-Fi off until you swipe away (pictures go in $D/sleep)" >> "$D/config"
 grep -q '^PREFETCH_EVERY=' "$D/config" || echo "PREFETCH_EVERY=60  # seconds between refreshes of the other pages (for instant swipes)" >> "$D/config"
 # Current CA certificates (Mozilla's list, as curl publishes it). The Kindle's own list is too old to
 # check today's HTTPS certificates; with this file kdash checks them instead of skipping the check.
@@ -30,6 +35,8 @@ rm -f "$D/cacert.new"
 get "$REPO/kindle/kindledash.conf" "$D/kindledash.conf"
 get "$REPO/kindle/swipe.lua" "$D/swipe.lua"
 get "$REPO/kindle/tailscale.sh" "$D/tailscale.sh"
+get "$REPO/kindle/sleep-art.lua" "$D/sleep-art.lua"
+mkdir -p "$D/sleep"
 # KDASH_URL=<image link> points the Kindle at that link (e.g. the Cloudflare Worker) and checks every 15s.
 if [ -n "$KDASH_URL" ]; then
   grep -q '^URL=' "$D/config" && sed -i "s|^URL=.*|URL=$KDASH_URL|" "$D/config" || echo "URL=$KDASH_URL" >> "$D/config"
@@ -49,6 +56,7 @@ sh "$D/kdash" start
 U=$(sed -n 's/^URL=\([^ #]*\).*/\1/p' "$D/config" | tail -n 1)
 echo "Installed. The Kindle now shows ${U:-the Cloudflare Worker} and redraws when it changes."
 grep -q '^SHOW_KEY=[^ #]' "$D/config" && echo "Swipe and taps are on (SHOW_KEY is set)." || echo "Swipe, taps and the Worker's images need SHOW_KEY= in $D/config (or rerun with KDASH_KEY=)."
+echo "Sleep page pictures: copy any JPG or PNG to $D/sleep/ (or: sh $D/kdash art add <https link>)"
 echo "Stop:    sh $D/kdash stop"
 echo "Status:  sh $D/kdash status"
 echo "Redraw:  sh $D/kdash redraw"

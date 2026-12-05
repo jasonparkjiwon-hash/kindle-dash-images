@@ -1,7 +1,7 @@
 #!/bin/sh
 # kdash: keep the Cloudflare Worker's live image on a jailbroken Kindle's screen, with no computer.
 # It checks one link (URL) every INTERVAL seconds and redraws only when the image changed.
-# Usage: sh /mnt/us/kindledash/kdash {run|start|stop|status|redraw|step next|step prev|disable|enable|uninstall}
+# Usage: sh /mnt/us/kindledash/kdash {run|start|stop|status|redraw|step next|step prev|art add|art list|art next|disable|enable|uninstall}
 D=/mnt/us/kindledash
 C=$D/cache
 PIDF=/var/tmp/kdash.pid
@@ -19,7 +19,14 @@ STOP_GUI=${STOP_GUI:-auto}  # auto = stop the home screen while swipe is on, so 
 SHOW_KEY=${SHOW_KEY:-}  # the Worker's SHOW_KEY: lets swipes on the Kindle change the page
 SWIPE=${SWIPE:-1}       # 1 = swipe left/right to change page (needs SHOW_KEY and KOReader's LuaJIT)
 LUAJIT=${LUAJIT:-/mnt/us/koreader/luajit}
-SWIPE_PAGES=${SWIPE_PAGES:-home news nowplaying agents}  # the Worker's pages, in swipe order; kept on the Kindle so a swipe is instant
+SWIPE_PAGES=${SWIPE_PAGES:-home news nowplaying agents sleep}  # the Worker's pages, in swipe order; kept on the Kindle so a swipe is instant
+# "sleep" is the Kindle's own page: one full-screen picture from SLEEP_DIR, and no checks, prefetch or Wi-Fi
+# until you swipe away. The pictures stay on the Kindle (never in the repo or on the Worker).
+SLEEP_DIR=${SLEEP_DIR:-$D/sleep}
+SLEEP_WIFI_OFF=${SLEEP_WIFI_OFF:-1}  # 1 = Wi-Fi off while on the Sleep page (Wi-Fi SSH comes back when you swipe away)
+SLEEP_LIGHT=${SLEEP_LIGHT:-}  # front light on the Sleep page, 0-24 (blank = leave it as it is)
+SLEEP_BG=${SLEEP_BG:-white}   # white or black: the margin around a picture that doesn't fill the screen
+SCREEN_W=${SCREEN_W:-1236}; SCREEN_H=${SCREEN_H:-1648}
 LIGHT=${LIGHT:-1}  # 1 = the phone page can set the front light
 SWIPE_FULL_EVERY=${SWIPE_FULL_EVERY:-10}  # a swipe draws without the black flash; every Nth swipe flashes to clear ghosting
 IMG=$C/current.png
@@ -151,7 +158,7 @@ fetch() {  # returns 0 with a downloaded image in $C/new, 1 if unchanged or fail
     304) return 1 ;;
   esac
   rm -f "$C/new"; log "fetch failed (HTTP ${code:-none}, curl $(cat "$C/rc" 2>/dev/null): $(tail -n 1 "$C/err" 2>/dev/null | cut -c1-120)), keeping the last image"
-  lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null
+  asleep || lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null
   return 1
 }
 
@@ -167,12 +174,12 @@ hdr() {  # value of response header $1 from $C/hdr (any case)
 recent_swipe() { [ -s "$C/swiped" ] && [ $(( $(date +%s) - $(cat "$C/swiped") )) -lt "${1:-20}" ]; }
 
 prefetch() {  # refresh the Kindle's copy of the other pages every PREFETCH_EVERY seconds, so a swipe shows a recent page
-  [ "$SWIPE_READY" = 1 ] || return 0
+  [ "$SWIPE_READY" = 1 ] && ! asleep || return 0
   [ $(( $(date +%s) - ${last_prefetch:-0} )) -ge "$PREFETCH_EVERY" ] || return 0
   last_prefetch=$(date +%s)
   cur=$(cat "$C/page" 2>/dev/null)
   for name in $SWIPE_PAGES; do
-    [ "$name" = "$cur" ] && continue
+    { [ "$name" = "$cur" ] || [ "$name" = sleep ]; } && continue
     set --; [ -s "$C/etag-$name" ] && [ -s "$C/p-$name.png" ] && set -- -H "If-None-Match: $(cat "$C/etag-$name")"
     rm -f "$C/hdr"
     code=$(cget -o "$C/pf.png" -D "$C/hdr" "$@" "$(base)/page/$name.png?t=$(date +%s)")
@@ -187,16 +194,89 @@ step() {  # step next|prev: draw the next/previous page from the Kindle's copy r
   for p; do i=$((i+1)); [ "$p" = "$cur" ] && k=$i; done
   if [ "$dir" = prev ]; then k=$(( k <= 1 ? $# : k - 1 )); else k=$(( k % $# + 1 )); fi
   eval "page=\${$k}"; echo "$page" > "$C/page"; date +%s > "$C/swiped"
+  # The Sleep page is the Kindle's own: draw a picture, turn things off, and don't tell the Worker.
+  if [ "$page" = sleep ]; then [ "$cur" = sleep ] || echo "$cur" > "$C/before-sleep"; sleep_enter; touch "$NOW"; return 0; fi
+  woke=; [ "$cur" = sleep ] && { woke=1; sleep_leave; }
   if [ -s "$C/p-$page.png" ]; then
     cp -f "$C/p-$page.png" "$IMG"; md5sum "$IMG" | cut -d' ' -f1 > "$C/shown"
     s=$(( $(cat "$C/swipes" 2>/dev/null || echo 0) + 1 )); echo "$s" > "$C/swipes"
-    if [ $((s % SWIPE_FULL_EVERY)) -eq 0 ]; then draw f; else draw; fi
+    # Coming back from the picture: one clean full refresh, so none of it ghosts through.
+    if [ -n "$woke" ] || [ $((s % SWIPE_FULL_EVERY)) -eq 0 ]; then draw f; else draw; fi
   fi
   # Tell the Worker after a short pause, and only for the last of several quick swipes, so the phone
   # page agrees and the next check brings a fresh copy of this page.
   ( sleep 1; [ "$(cat "$C/page")" = "$page" ] || exit 0
+    # After the Sleep page, wait for Wi-Fi first, and count the swipe from then so the next check
+    # doesn't follow the Worker back to the page from before sleep.
+    [ -n "$woke" ] && { wifi_wait 60; [ "$(cat "$C/page")" = "$page" ] || exit 0; date +%s > "$C/swiped"; }
     code=$(cget -o /dev/null "$(base)/show?page=$page&key=$SHOW_KEY")
     [ "$code" = 200 ] || log "swipe: telling the Worker failed (HTTP $code)"; touch "$NOW" ) >/dev/null 2>&1 &
+}
+
+asleep() { [ "$(cat "$C/page" 2>/dev/null)" = sleep ]; }
+
+wifi_wait() {  # wait up to $1 seconds for a network route
+  w=0; while [ $w -lt "${1:-60}" ]; do
+    { ip route 2>/dev/null || route -n 2>/dev/null; } | grep -q '^default\|^0\.0\.0\.0' && return 0
+    sleep 1; w=$((w+1))
+  done; return 1
+}
+
+art_ok() {  # $1 is a gray PNG already the size of the screen (bytes 16-25 of a PNG: width, height, depth, colour type)
+  [ "$(od -An -tx1 -j1 -N3 "$1" 2>/dev/null | tr -d ' \n')" = 504e47 ] || return 1
+  want="$((SCREEN_W>>24&255)) $((SCREEN_W>>16&255)) $((SCREEN_W>>8&255)) $((SCREEN_W&255)) $((SCREEN_H>>24&255)) $((SCREEN_H>>16&255)) $((SCREEN_H>>8&255)) $((SCREEN_H&255))"
+  set -- $(od -An -tu1 -j16 -N10 "$1" 2>/dev/null)
+  [ "$1 $2 $3 $4 $5 $6 $7 $8" = "$want" ] && [ "${10}" = 0 ]
+}
+
+art_convert() {  # $1 any picture -> $2 screen-sized gray PNG, with KOReader's image libraries
+  [ -x "$LUAJIT" ] && [ -f "$D/sleep-art.lua" ] || { log "sleep: can't convert pictures (needs KOReader's LuaJIT at $LUAJIT and $D/sleep-art.lua)"; return 1; }
+  ( cd "$(dirname "$LUAJIT")" && "$LUAJIT" "$D/sleep-art.lua" "$1" "$2.part" "$SCREEN_W" "$SCREEN_H" "$SLEEP_BG" ) >> "$LOG" 2>&1 \
+    && art_ok "$2.part" && mv -f "$2.part" "$2" && return 0
+  rm -f "$2.part"; return 1
+}
+
+art_prepare() {  # turn anything new in SLEEP_DIR (a JPG, a big PNG...) into a screen-sized picture; originals go to originals/
+  mkdir -p "$SLEEP_DIR"
+  for f in "$SLEEP_DIR"/*; do
+    [ -f "$f" ] || continue
+    case $f in *.part) continue ;; esac
+    art_ok "$f" && continue
+    b=$(basename "$f"); n=${b%.*}; [ -n "$n" ] || n=$b
+    mkdir -p "$SLEEP_DIR/originals"; mv -f "$f" "$SLEEP_DIR/originals/$b"
+    out="$SLEEP_DIR/$n.png"; [ -e "$out" ] && out="$SLEEP_DIR/$n-$(date +%s).png"
+    if art_convert "$SLEEP_DIR/originals/$b" "$out"; then log "sleep: made $(basename "$out") from $b"
+    else log "sleep: couldn't turn $b into a picture (left in $SLEEP_DIR/originals)"; fi
+  done
+}
+
+art_show() {  # the next picture, with one full refresh; a different one each time
+  art_prepare
+  set -- "$SLEEP_DIR"/*.png
+  if [ -f "$1" ]; then
+    a=$(cat "$C/sleep-i" 2>/dev/null); case $a in ''|*[!0-9]*) a=0 ;; esac
+    a=$(( a % $# + 1 )); echo "$a" > "$C/sleep-i"
+    eval "pic=\${$a}"; cp -f "$pic" "$IMG"; rm -f "$C/shown"; draw f
+  else
+    eips -c >/dev/null 2>&1; eips 3 30 "Sleep page: no pictures yet." >/dev/null 2>&1
+    eips 3 32 "Copy them to $SLEEP_DIR" >/dev/null 2>&1
+  fi
+}
+
+sleep_enter() {
+  art_show
+  if [ -n "$SLEEP_LIGHT" ]; then
+    [ -s "$C/light-awake" ] || light_now > "$C/light-awake"
+    lipc-set-prop com.lab126.powerd flIntensity "$SLEEP_LIGHT" >/dev/null 2>&1
+  fi
+  [ "$SLEEP_WIFI_OFF" = 1 ] && lipc-set-prop com.lab126.cmd wirelessEnable 0 >/dev/null 2>&1
+  log "sleep: on (no checks$( [ "$SLEEP_WIFI_OFF" = 1 ] && echo ", Wi-Fi off") until a swipe)"
+}
+
+sleep_leave() {
+  [ "$SLEEP_WIFI_OFF" = 1 ] && lipc-set-prop com.lab126.cmd wirelessEnable 1 >/dev/null 2>&1
+  if [ -s "$C/light-awake" ]; then lipc-set-prop com.lab126.powerd flIntensity "$(cat "$C/light-awake")" >/dev/null 2>&1; rm -f "$C/light-awake"; fi
+  log "sleep: off"
 }
 
 run() {
@@ -215,11 +295,20 @@ run() {
   SWIPE_READY=0; swipe_ok && SWIPE_READY=1
   stop_gui
   wifi_ssh
+  # A (re)start always wakes up from the Sleep page, so Wi-Fi SSH is there after a reboot or reinstall.
+  if asleep; then
+    sleep_leave; bp=$(cat "$C/before-sleep" 2>/dev/null); bp=${bp:-$(set -- $SWIPE_PAGES; echo "$1")}
+    echo "$bp" > "$C/page"; [ -s "$C/p-$bp.png" ] && cp -f "$C/p-$bp.png" "$IMG"; rm -f "$C/shown" "$C/etag"
+  fi
   draw f   # show the last image right away, even before Wi-Fi is up
   start_swipe
   [ -f "$D/tailscale/enabled" ] && sh "$D/tailscale.sh" start >/dev/null 2>&1 &  # Tailscale, if set up
   n=0
   while ! stopped; do
+    if asleep; then  # Sleep page: nothing to fetch or draw; just wait for a swipe or a stop, once a second
+      i=0; while [ $i -lt 60 ] && asleep && ! stopped; do sleep 1; i=$((i+1)); done
+      rm -f "$NOW"; continue
+    fi
     dns_first
     if fetch; then
       xp=$(hdr x-page)
@@ -230,6 +319,7 @@ run() {
       fi
     fi
     light
+    asleep && rm -f "$C/new"  # a check that finished just after a swipe to the Sleep page
     if [ -s "$C/new" ]; then
       new=$(md5sum "$C/new" | cut -d' ' -f1)
       if [ "$new" != "$(cat "$C/shown" 2>/dev/null)" ]; then
@@ -252,6 +342,7 @@ run() {
 
 cleanup() {
   stop_swipe
+  asleep && sleep_leave  # Wi-Fi and the light back on; the next start wakes up from the Sleep page
   rm -f "$PIDF"
   lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null
   start_gui
@@ -269,12 +360,32 @@ case "$1" in
     mkdir -p "$C"; dir=${2:-next}; step; echo "showing $page" ;;
   tap)  # tap X Y (screen pixels): the Worker presses what's there; redraw at once if it changed
     [ -n "$SHOW_KEY" ] || exit 1
-    mkdir -p "$C"; code=$(cget -o "$C/tap.json" "$(base)/tap?x=$2&y=$3&key=$SHOW_KEY")
+    mkdir -p "$C"; asleep && { art_show; exit 0; }  # on the Sleep page a tap shows the next picture
+    code=$(cget -o "$C/tap.json" "$(base)/tap?x=$2&y=$3&key=$SHOW_KEY")
     if [ "$code" = 200 ] && grep -q '"changed": *true' "$C/tap.json"; then
       sed -n 's/.*"showing": "\([^"]*\)".*/\1/p' "$C/tap.json" > "$C/page"; touch "$NOW"
     fi ;;
+  art)  # the Sleep page's pictures
+    mkdir -p "$C" "$SLEEP_DIR"
+    case $2 in
+      add)  # art add <picture file or https link>: copy it in and make it screen-sized
+        [ -n "$3" ] || { echo "usage: kdash art add <file or https link>"; exit 1; }
+        case $3 in
+          http://*|https://*)
+            n=$(basename "${3%%[?#]*}"); case $n in ''|*[!A-Za-z0-9._-]*) n=art-$(date +%s) ;; esac
+            c=; [ -s "$CACERT" ] && c="--cacert $CACERT"
+            # Plain curl, not cget: the Worker's key must not go to someone else's server.
+            curl -fsSL --connect-timeout 15 --max-time 120 $c -o "$SLEEP_DIR/$n.part" "$3" || { rm -f "$SLEEP_DIR/$n.part"; echo "download failed: $3"; exit 1; }
+            mv -f "$SLEEP_DIR/$n.part" "$SLEEP_DIR/$n" ;;
+          *) [ -f "$3" ] || { echo "no such file: $3"; exit 1; }; cp -f "$3" "$SLEEP_DIR/" ;;
+        esac
+        art_prepare; tail -n 2 "$LOG"; ls "$SLEEP_DIR"/*.png 2>/dev/null ;;
+      list) art_prepare; ls -l "$SLEEP_DIR"/*.png 2>/dev/null || echo "no pictures in $SLEEP_DIR yet" ;;
+      next) art_show; echo "showing ${pic:-no picture}" ;;
+      *) echo "usage: kdash art {add <file or https link>|list|next}  (pictures live in $SLEEP_DIR)" ;;
+    esac ;;
   disable) touch "$D/disabled"; sh "$D/kdash" stop; echo "won't start on boot (enable to undo)" ;;
   enable) rm -f "$D/disabled"; echo "will start on boot"; sh "$D/kdash" start ;;
   uninstall) sh "$D/kdash" stop; mntroot rw && rm -f /etc/upstart/kindledash.conf; mntroot ro; echo "removed boot job; delete $D to remove the rest" ;;
-  *) echo "usage: sh $D/kdash {start|stop|status|redraw|step next|step prev|disable|enable|uninstall}" ;;
+  *) echo "usage: sh $D/kdash {start|stop|status|redraw|step next|step prev|art add|art list|art next|disable|enable|uninstall}" ;;
 esac
