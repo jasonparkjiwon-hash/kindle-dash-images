@@ -326,12 +326,27 @@ export function lyricLine(lyr, pos, duration) {
   return duration ? Math.floor((pos / duration) * lyr.lines.length) : -1;
 }
 
+// Spotify's mark: a filled circle with three arcs that shorten and thin towards the bottom.
+function spotifyLogo(c, cx, cy, R) {
+  c.circle(cx, cy, R, 0);
+  [[-0.30, 0.62, 0.17], [0.02, 0.54, 0.14], [0.31, 0.45, 0.11]].forEach(([dy, half, th], k) => {
+    const a = half * R, b = 0.16 * R, w = th * R, y0 = cy + dy * R, pts = [];
+    for (let i = 0; i <= 16; i++) { const u = -1 + (2 * i) / 16; pts.push([cx + u * a + (k === 0 ? -0.02 * R : 0), y0 - b * (1 - u * u) + 0.04 * R * u]); }
+    c.polyline(pts, w, 255);
+    for (const [px, py] of [pts[0], pts[16]]) c.circle(px, py, w / 2, 255);
+  });
+}
+
 export function renderNowPlaying(font, { track, art, tz, now, bat, lyr, pos }) {
   const c = new Canvas(W, H, font);
-  header(c, "Now playing", now, tz, "b44");
+  if (track.source === "Spotify") { // the Spotify mark stands in for the page title (Jason)
+    spotifyLogo(c, M + 40, 92, 40);
+    c.text(`${dateIn(now, tz)} · ${timeIn(now.getTime() / 1000, tz)}`, W - M, 104, "r30", 51, "right");
+    c.rect(M, 150, W - 2 * M, 7);
+  } else header(c, "Now playing", now, tz, "b44");
   const nowSec = now.getTime() / 1000;
   const status = track.source === "set by hand" && track.at ? `Set ${ago(nowSec - track.at)}`
-    : track.playing === false && track.at ? `Last played ${ago(nowSec - track.at)}` : track.playing === false ? "Paused" : "Playing now";
+    : track.playing === false && track.at ? `Last played ${ago(nowSec - track.at)}` : track.playing === false ? "Paused" : "";
   const footer = () => { c.text(track.source === "sample" ? "Sample track. Connect ListenBrainz or set it from your phone." : `From ${track.source}`, M, H - 34, "r22", GRAY); battery(c, bat); return c; };
   if (lyr?.lines?.some((l) => l.s) || lyr?.instrumental) {
     // With lyrics: a large cover on the left, the song beside it, and two columns of lyrics below.
@@ -342,11 +357,11 @@ export function renderNowPlaying(font, { track, art, tz, now, bat, lyr, pos }) {
     const lh = tKey === "b64" ? 70 : 52, tl = c.wrap(track.title, tKey, rw, 4);
     let y = ay + (tKey === "b64" ? 52 : 40);
     tl.forEach((l, i) => c.text(l, rx, y + i * lh, tKey)); y += (tl.length - 1) * lh + 56;
-    for (const l of c.wrap(track.artist, "r36", rw, 2)) { c.text(l, rx, y + 4, "r36"); y += 48; }
+    for (const l of c.wrap(track.artist, "b44", rw, 2)) { c.text(l, rx, y + 8, "b44"); y += 58; }
     y += 4;
     for (const l of track.album ? c.wrap(track.album, "r26", rw, 2) : []) { c.text(l, rx, y, "r26", GRAY); y += 38; }
     soundwave(c, rx, y + 10, rw, ay + S - 50 - (y + 10), track.title || "");
-    c.text(status, rx, Math.max(y + 10, ay + S - 6), "b26");
+    if (status) c.text(status, rx, Math.max(y + 10, ay + S - 6), "b26");
     drawLyrics(c, lyr, lyricLine(lyr, pos, track.duration));
     return footer();
   }
@@ -358,10 +373,10 @@ export function renderNowPlaying(font, { track, art, tz, now, bat, lyr, pos }) {
   const tl = c.wrap(track.title, tKey, W - 2 * M, 2);
   tl.forEach((l, i) => c.text(l, M, y + i * (tKey === "b110" ? 112 : 70), tKey));
   y += (tl.length - 1) * (tKey === "b110" ? 112 : 70) + 70;
-  c.text(c.wrap(track.artist, "r36", W - 2 * M, 1)[0] || "", M, y, "r36"); y += 50;
+  c.text(c.wrap(track.artist, "b44", W - 2 * M, 1)[0] || "", M, y + 6, "b44"); y += 62;
   const album = track.album && c.wrap(track.album, "r30", W - 2 * M, 1)[0];
   if (album) { c.text(album, M, y, "r30", GRAY); y += 44; }
-  y += 14; c.text(status, M, y, "b30");
+  if (status) { y += 14; c.text(status, M, y, "b30"); }
   if (track.recent?.length) {
     y += 36; c.rect(M, y, W - 2 * M, 3); y += 50; c.text("Before this", M, y, "b26");
     for (const r of track.recent) {
