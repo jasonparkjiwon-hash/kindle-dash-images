@@ -5,6 +5,7 @@
 //   GET /page/<name>.png       any page, without switching (for previews)
 //   GET /show?page=<name>&key=<SHOW_KEY>   switch the Kindle's page; page=next / page=prev step through
 //                              the four main pages (the Kindle's swipe uses this). &tz=Area/City sets the clock.
+//                              &light=0-24 sets the Kindle's front light (sent back to it in the x-light header).
 //   GET|POST /nowplaying?key=…&title=…&artist=…&album=…   set the track by hand (when Last.fm isn't set up)
 //   GET /tap?key=…&x=…&y=…   a tap on the Kindle at screen pixel x,y: on Markets, a range tab
 //                              (1D/1W/1M/6M/1Y) or a stock (opens its chart); on a chart, back to Markets
@@ -39,6 +40,7 @@ export const PAGES = [
 const EXTRA = TICKERS.map((t) => t.id).concat(["dashboard"]);
 const STATIC = { dashboard: "samples/dashboard.png" };
 const isRepoPng = (p) => /^(charts|samples)\/[\w.-]+\.png$/.test(p);
+const LIGHT_MAX = 24; // the Kindle's front light scale (powerd flIntensity)
 const ALIAS = { inbox: "agents" };
 const pageName = (p) => ALIAS[p] || p;
 const validPage = (p) => PAGES.some((x) => x.name === p) || EXTRA.includes(p) || isRepoPng(p);
@@ -73,8 +75,13 @@ export class Dash extends DurableObject {
         if (bat != null && bat !== "" && !isNaN(+bat)) this.bat = { level: +bat, charging: url.searchParams.get("chg") === "1", t: Date.now() };
         const ip = url.searchParams.get("ip");
         if (ip && /^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) this.kindleIp = ip;
+        const fl = url.searchParams.get("fl"); // the front light level the Kindle has now
+        if (fl != null && /^\d{1,2}$/.test(fl)) this.kindleLight = +fl;
         this.lastSeen = Date.now();
-        return await this.image(this.state.page, request);
+        const res = await this.image(this.state.page, request);
+        // The front light picked on the phone; the Kindle sets it when this number changes.
+        if (this.state.light != null) res.headers.set("x-light", String(this.state.light));
+        return res;
       }
       const m = path.match(/^\/page\/(.+)\.png$/);
       if (m) {
@@ -88,7 +95,14 @@ export class Dash extends DurableObject {
       if (path === "/tap") return await this.tap(url, request);
       if (path === "/spotify/login") return await this.spotifyLogin(url, request);
       if (path === "/spotify/callback") return await this.spotifyCallback(url);
-      if (path === "/pages") return json({ showing: this.state.page, tz: this.clockTz(), pages: PAGES, battery: this.bat || null, ip: this.kindleIp || null, lastSeen: this.lastSeen || null });
+      if (path === "/pages") {
+        // Ages (ms) rather than times, so the phone's own clock doesn't matter.
+        const now = Date.now();
+        return json({ showing: this.state.page, tz: this.clockTz(), pages: PAGES,
+          battery: this.bat ? { level: this.bat.level, charging: this.bat.charging, age: now - this.bat.t } : null,
+          light: { want: this.state.light ?? null, now: this.kindleLight ?? null, max: LIGHT_MAX },
+          ip: this.kindleIp || null, lastSeen: this.lastSeen || null, seenAge: this.lastSeen ? now - this.lastSeen : null });
+      }
       if (path === "/") return new Response(controlPage(), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
       return text("not found", 404);
     } catch (e) {
@@ -130,6 +144,8 @@ export class Dash extends DurableObject {
   async show(url, request) {
     const denied = this.authError(url, request); if (denied) return denied;
     let page = url.searchParams.get("page"); if (page) page = pageName(page); const tz = url.searchParams.get("tz");
+    const light = url.searchParams.get("light");
+    if (light != null && !(/^\d{1,2}$/.test(light) && +light <= LIGHT_MAX)) return text(`light is 0-${LIGHT_MAX}`, 400);
     if (page === "next" || page === "prev") {
       const i = PAGES.findIndex((p) => p.name === this.state.page), n = PAGES.length;
       page = PAGES[i < 0 ? 0 : (i + (page === "next" ? 1 : n - 1)) % n].name;
@@ -138,8 +154,9 @@ export class Dash extends DurableObject {
     if (tz && !validTz(tz)) return text(`unknown time zone ${tz}`, 400);
     if (page) this.state.page = page;
     if (tz) { this.state.tz = tz; this.state.tzChosen = true; }
+    if (light != null) this.state.light = +light;
     await this.ctx.storage.put("state", this.state);
-    return json({ ok: true, showing: this.state.page, tz: this.state.tz });
+    return json({ ok: true, showing: this.state.page, tz: this.state.tz, light: this.state.light ?? null });
   }
 
   async setTrack(url, request) {
