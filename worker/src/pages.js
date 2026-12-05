@@ -66,7 +66,7 @@ export const tickerOf = (q) => q.yahoo || q.symbol || q.name || "?";
 function tile(c, q, x, y, w, h) {
   const p = 26;
   c.box(x, y, w, h, 3);
-  c.text(c.wrap(tickerOf(q), "b36", w - 2 * p - 200, 1)[0] || "", x + p, y + 50, "b36");
+  c.text(c.wrap(q?.name || tickerOf(q), "b36", w - 2 * p - 200, 1)[0] || "", x + p, y + 50, "b36"); // names, not tickers (Jason)
   if (!q || q.price == null) { c.text("no data", x + p, y + 130, "r30", GRAY); return; }
   c.text(q.asof || "", x + w - p, y + 46, "r22", 51, "right");
   const ch = q.price - q.prev, pct = (ch / q.prev) * 100;
@@ -167,10 +167,10 @@ export function renderChart(font, { d, tz, now }) {
   const ch = last[4] - prevBar[4], pct = (ch / prevBar[4]) * 100;
 
   // header
-  const nw = c.text(tickerOf(d), M, 112, "b64");
+  const nw = c.text(d.name || tickerOf(d), M, 112, "b64");
   let hx = M + nw + 18;
   if (d.cur) { const cw0 = c.measure(d.cur, "r26") + 18; c.box(hx, 112 - 34, cw0, 38, 2); c.text(d.cur, hx + 9, 112 - 8, "r26"); hx += cw0 + 16; }
-  if (d.name && d.name !== tickerOf(d)) c.text(d.name, hx, 112, "r30", GRAY);
+  if (d.name && d.name !== tickerOf(d)) c.text(tickerOf(d), hx, 112, "r30", GRAY);
   c.text(d.asof, W - M - 50, 92, "r26", 51, "right");
   c.text(`daily, last ${bars.length} sessions`, W - M - 50, 132, "r26", 51, "right");
   c.rect(8, 165, W - 16, 7);
