@@ -218,27 +218,35 @@ export function renderNews(font, { items, tz, now, feeds, footer, bat }) {
   // One small line over each story: TOPIC · Source · age. Headlines run the full width so ten fit.
   const meta = (it, y, key) => {
     let x = M;
-    if (it.topic) x += c.text(it.topic.toUpperCase(), x, y, key === "r26" ? "b26" : "r22", 0);
+    if (it.topic) x += c.text(it.topic.toUpperCase(), x, y, key === "r30" ? "b30" : key === "r26" ? "b26" : "b26", 0);
     const rest = [it.source, it.at ? ago(nowSec - it.at / 1000) : ""].filter(Boolean).join(" · ");
     c.text((it.topic ? " · " : "") + rest, x, y, key, GRAY);
   };
-  let y = 205;
-  meta(top, y + 26, "r26"); y += 96;
-  for (const line of c.wrap(top.title, "b44", W - 2 * M, 2)) { c.text(line, M, y, "b44"); y += 54; }
-  c.rect(M, y - 22, W - 2 * M, 4); y += 4;
-  // As many rows as fit, then spread what's left between them (up to 14 px each).
-  const rows = []; let need = 0;
-  for (const it of rest) {
-    const lines = c.wrap(it.title, "b30", W - 2 * M, 2), h = 52 + lines.length * 38;
-    if (y + need + h > H - 84) break;
-    rows.push({ it, lines }); need += h;
+  // Ten stories on the page (Jason): the lead plus nine rows, in the largest type where all ten fit,
+  // with the spare height spread between the rows.
+  const want = rest.slice(0, 9), bottom = H - 84;
+  const STYLES = [ // lead key, lead line height, row key, row line height, row meta key, meta height
+    ["b64", 74, "b36", 46, "r26", 40], ["b44", 54, "b36", 46, "r26", 40], ["b44", 54, "b30", 38, "r22", 34]];
+  let pick;
+  for (const st of STYLES) {
+    const lead = c.wrap(top.title, st[0], W - 2 * M, 2), rows = want.map((it) => ({ it, lines: c.wrap(it.title, st[2], W - 2 * M, 2) }));
+    const leadH = (st[0] === "b64" ? 108 : 92) + lead.length * st[1] + 4;
+    const need = rows.reduce((s2, r) => s2 + st[5] + r.lines.length * st[3] + 18, 0);
+    pick = { st, lead, rows, leadH, need };
+    if (205 + leadH + need <= bottom) break;
   }
-  const pad = rows.length ? Math.max(0, Math.min(14, Math.floor((H - 84 - y - need) / rows.length))) : 0;
+  const { st, lead, leadH } = pick;
+  let y = 205;
+  meta(top, y + 26, "r30"); y += st[0] === "b64" ? 108 : 92;
+  for (const line of lead) { c.text(line, M, y, st[0]); y += st[1]; }
+  c.rect(M, y - 22, W - 2 * M, 4); y += 4;
+  const rows = []; let need = 0;
+  for (const r of pick.rows) { const h = st[5] + r.lines.length * st[3] + 18; if (y + need + h > bottom) break; rows.push(r); need += h; }
+  const pad = rows.length ? Math.max(0, Math.floor((bottom - y - need) / rows.length)) : 0;
   for (const { it, lines } of rows) {
-    const hgt = 32 + lines.length * 38 + 20 + pad;
-    if (y + hgt > H - 84) break;
-    meta(it, y + 22 + pad / 2, "r22");
-    lines.forEach((l, i) => c.text(l, M, y + 60 + pad / 2 + i * 38, "b30"));
+    const hgt = st[5] + lines.length * st[3] + 18 + pad;
+    meta(it, y + st[5] - 10 + pad / 2, st[4]);
+    lines.forEach((l, i) => c.text(l, M, y + st[5] + st[3] - 8 + pad / 2 + i * st[3], st[2]));
     y += hgt; c.rect(M, y - 6, W - 2 * M, 2, LIGHT);
   }
   c.text(footer || `${feeds} · refreshes every 10 min`, M, H - 34, "r22", GRAY);
