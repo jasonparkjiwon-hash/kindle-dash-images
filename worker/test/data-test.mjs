@@ -23,6 +23,7 @@ const t = tickerById("IXIC");
 let q = await quote(env, t);
 assert.equal(q.live, true); assert.equal(q.price, 24270.92); assert.equal(q.prev, 24773.02); assert.equal(q.spark.length, 35);
 assert.match(q.asof, /ET/); console.log("yahoo quote ok:", q.asof);
+assert.equal(q.times.length, q.spark.length); assert.equal(q.cur, "USD"); assert.equal(q.tz, "America/New_York"); assert.equal(q.session.length, 2); assert.equal(q.range, "1D");
 let d = await daily(env, t);
 assert.equal(d.live, true); assert.equal(d.bars.at(-1)[4], 24270.92); console.log("yahoo daily ok:", d.bars.length, "bars");
 yahooUp = false;

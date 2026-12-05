@@ -54,38 +54,107 @@ export function renderHome(font, { quotes, tz, now, bat, footer, range = "1D" })
   quotes.forEach((q, i) => { const t = tiles[i]; if (t) tile(c, q, t.x, t.y, t.w, t.h); });
 
   const anyDelayed = quotes.some((q) => !q.live);
-  c.text(footer || (anyDelayed ? "Yahoo Finance · some quotes delayed" : "Yahoo Finance · tap a range, or a stock for its chart"), M, H - 34, "r22", GRAY);
+  const dotted = range === "1D" ? "dotted line: previous close" : "dotted line: start of range";
+  c.text(footer || `${anyDelayed ? "Yahoo Finance · some quotes delayed" : "Yahoo Finance"} · ${dotted} · tap a stock for its chart`, M, H - 34, "r22", GRAY);
   battery(c, bat);
   return c;
 }
 
-function tile(c, q, x, y, w, h) {
-  const p = 32;
-  c.box(x, y, w, h, 3);
-  if (!q || q.price == null) { c.text(q?.name || "?", x + p, y + 60, "b36"); c.text("no data", x + p, y + 140, "r30", GRAY); return; }
-  const ch = q.price - q.prev, pct = (ch / q.prev) * 100;
-  c.text(c.wrap(q.name, "b36", w - 2 * p - 110, 1)[0] || "", x + p, y + 60, "b36");
-  if (!q.fromInstinct) c.text(q.open ? "open" : "closed", x + w - p, y + 60, "r26", GRAY, "right");
-  const priceStr = fmt(q.price, q.dp);
-  c.text(priceStr, x + p, y + 138, c.fit(priceStr, ["b64", "b44"], w - 2 * p));
-  const chStr = fixMinus(`${ch >= 0 ? "▲" : "▼"} ${sign(ch)}${fmt(Math.abs(ch), q.dp)}  ${sign(ch)}${Math.abs(pct).toFixed(2)}%`);
-  if (ch < 0) { // down days get an inverted band so they read at a glance
-    const tw = c.measure(chStr, "b30") + 20; c.rect(x + p - 10, y + 158, tw, 46, 0); c.text(chStr, x + p, y + 192, "b30", 255);
-  } else c.text(chStr, x + p, y + 192, "b30");
+// Ticker as Yahoo spells it (^KS11, 000660.KS, KRW=X); Instinct's own picks keep the symbol they sent.
+export const tickerOf = (q) => q.yahoo || q.symbol || q.name || "?";
 
-  // sparkline with the previous close as a dotted baseline
-  const sx = x + p, sw = w - 2 * p, sy = y + 228, sh = h - 228 - 62;
-  if (q.fromInstinct && q.spark.length < 2) { c.text([q.asof, q.sparkLabel].filter(Boolean).join(" · "), x + p, y + h - 24, "r22", GRAY); return; } // no made-up line
-  const vals = q.spark.length ? q.spark : [q.prev, q.price], base = q.base ?? q.prev; // dotted line: where the range started
+function tile(c, q, x, y, w, h) {
+  const p = 26;
+  c.box(x, y, w, h, 3);
+  c.text(c.wrap(tickerOf(q), "b36", w - 2 * p - 200, 1)[0] || "", x + p, y + 50, "b36");
+  if (!q || q.price == null) { c.text("no data", x + p, y + 130, "r30", GRAY); return; }
+  c.text(q.asof || "", x + w - p, y + 46, "r22", 51, "right");
+  const ch = q.price - q.prev, pct = (ch / q.prev) * 100;
+
+  // price, then its currency in a small outlined label
+  const priceStr = fmt(q.price, q.dp), cur = q.cur || "";
+  const curW = cur ? c.measure(cur, "r22") + 16 : 0;
+  const pk = c.fit(priceStr, ["b64", "b44"], w - 2 * p - curW - 14), pw = c.text(priceStr, x + p, y + 120, pk);
+  if (cur) { const bx = x + p + pw + 14; c.box(bx, y + 120 - 30, curW, 32, 2); c.text(cur, bx + 8, y + 120 - 7, "r22"); }
+  const chStr = fixMinus(`${ch >= 0 ? "▲" : "▼"} ${sign(ch)}${fmt(Math.abs(ch), q.dp)}  ${sign(ch)}${Math.abs(pct).toFixed(2)}%`);
+  if (ch < 0) { const tw = c.measure(chStr, "b30") + 20; c.rect(x + p - 10, y + 134, tw, 44, 0); c.text(chStr, x + p, y + 167, "b30", 255); }
+  else c.text(chStr, x + p, y + 167, "b30");
+  // the range's high and low, stacked at the right of the change line
+  if (q.spark.length > 2) {
+    const hi = Math.max(...q.spark), lo = Math.min(...q.spark);
+    c.text(`H ${fmt(hi, q.dp)}`, x + w - p, y + 146, "r22", 0, "right"); c.text(`L ${fmt(lo, q.dp)}`, x + w - p, y + 174, "r22", 0, "right");
+  }
+
+  if (q.fromInstinct && q.spark.length < 2) { c.text(q.sparkLabel || "", x + p, y + h - 24, "r22", GRAY); return; } // no made-up line
+  plot(c, q, x + p, y + 196, w - 2 * p - 92, h - 196 - 50);
+}
+
+// A tile's chart: framed plot, price grid labelled on the right, the range's starting level dotted,
+// the last price tagged on the axis, high and low marked, and time labels along the bottom.
+function plot(c, q, px, py, pw, ph) {
+  const vals = q.spark.length ? q.spark : [q.prev, q.price], base = q.base ?? q.prev, n = vals.length;
   let lo = Math.min(...vals, base), hi = Math.max(...vals, base);
   if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
-  const Y = (v) => sy + sh - ((v - lo) / (hi - lo)) * sh;
-  c.hdots(sx, sx + sw, Math.round(Y(base)), LIGHT - 60, 6, 6, 2);
-  const n = Math.max(vals.length - 1, 1);
-  // an intraday line only fills the part of the session that has happened (~78 five-minute bars a day)
-  const span = q.sparkLabel === "today" ? Math.max(n, q.open ? 78 : n) : n;
-  c.polyline(vals.map((v, i) => [sx + (i / span) * sw, Y(v)]), 4, 0);
-  c.text([q.asof, q.sparkLabel].filter(Boolean).join(" · "), x + p, y + h - 24, "r22", GRAY);
+  const padV = (hi - lo) * 0.06; lo -= padV; hi += padV;
+  const Y = (v) => py + ph - ((v - lo) / (hi - lo)) * ph;
+  const times = q.times && q.times.length === n ? q.times : null;
+  // the 1D line is placed by clock time across the session, so a morning line stops partway
+  const ses = q.range === "1D" && q.session && times ? q.session : null;
+  const X = ses ? (i) => px + Math.max(0, Math.min(1, (times[i] - ses[0]) / (ses[1] - ses[0]))) * pw : (i) => px + (i / Math.max(n - 1, 1)) * pw;
+
+  const step = niceStep((hi - lo) / 4), ldp = step < 1 ? (step < 0.1 ? 2 : 1) : 0, ax = px + pw + 8;
+  const ly = Math.round(Y(vals[n - 1]));
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+    const yy = Math.round(Y(v)); c.rect(px, yy, pw, 1, LIGHT); c.rect(px + pw, yy, 6, 1, 0);
+    if (yy > py + 8 && yy < py + ph - 2 && Math.abs(yy - ly) > 28) c.text(fmt(v, ldp), ax, yy + 8, "r22", 51);
+  }
+  c.hdots(px, px + pw, Math.round(Y(base)), 0, 4, 5, 2);
+  c.polyline(vals.map((v, i) => [X(i), Y(v)]), 3, 0);
+  // last price tag on the axis
+  const ts = fmt(vals[n - 1], ldp);
+  c.rect(px + pw + 2, ly - 15, c.measure(ts, "r22") + 14, 30, 0); c.text(ts, ax + 1, ly + 8, "r22", 255);
+  c.box(px, py, pw, ph, 2, 0);
+
+  // time axis
+  let room = Infinity; // labels are placed right to left and skipped where they would touch the next one
+  for (const { i, f, label, major } of timeTicks(q, times, n, ses).reverse()) {
+    const tx = Math.round(f != null ? px + f * pw : X(i));
+    c.rect(tx, py + ph, 2, major ? 10 : 6, 0);
+    if (!label) continue;
+    const lw = c.measure(label, "r22"), lx = Math.max(px - 4, Math.min(px + pw + 30 - lw, tx - lw / 2));
+    if (lx + lw + 14 > room) continue;
+    c.text(label, lx, py + ph + 32, "r22", 51); room = lx;
+  }
+}
+
+// Bottom ticks for a tile: {i: point index, or f: 0..1 across the session, label ("" = tick only), major}.
+const tzParts = new Map();
+function partsIn(sec, tz) {
+  let f = tzParts.get(tz);
+  if (!f) { f = new Intl.DateTimeFormat("en-GB", { timeZone: tz, year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", weekday: "short", hourCycle: "h23" }); tzParts.set(tz, f); }
+  const o = {}; for (const p of f.formatToParts(new Date(sec * 1000))) o[p.type] = p.value;
+  return { y: +o.year, m: +o.month, d: +o.day, h: +o.hour, min: +o.minute, wd: o.weekday };
+}
+function timeTicks(q, times, n, ses) {
+  const tz = q.tz || "UTC", out = [];
+  if (ses) { // whole hours across the session, every second one labelled
+    const span = ses[1] - ses[0], first = Math.ceil(ses[0] / 3600) * 3600;
+    let k = 0;
+    for (let t = first; t <= ses[1]; t += 3600, k++) {
+      const h = partsIn(t, tz).h;
+      out.push({ f: (t - ses[0]) / span, label: k % 2 === 0 ? `${String(h).padStart(2, "0")}:00` : "", major: k % 2 === 0 });
+    }
+    return out;
+  }
+  if (!times) return out;
+  const P = times.map((t) => partsIn(t, tz)), r = q.range;
+  const key = r === "1W" ? (p) => p.d : r === "1M" ? (p) => (p.wd === "Mon" ? p.d : null) : (p) => p.m;
+  const label = r === "1W" ? (p) => p.wd : r === "1M" ? (p) => `${p.d} ${MON[p.m - 1]}` : (p) => (p.m === 1 ? `Jan ${String(p.y).slice(2)}` : MON[p.m - 1]);
+  const marks = [];
+  P.forEach((p, i) => { if (i > 0 && key(p) != null && key(p) !== key(P[i - 1])) marks.push(i); });
+  const every = r === "1Y" ? 2 : 1; // a year has twelve month starts; label every other one
+  marks.forEach((i, k) => out.push({ i, label: k % every === (marks.length - 1) % every ? label(P[i]) : "", major: true }));
+  return out;
 }
 
 // ---------- chart: one ticker, 120 daily candles, MA20/MA60, volume ----------
@@ -98,8 +167,10 @@ export function renderChart(font, { d, tz, now }) {
   const ch = last[4] - prevBar[4], pct = (ch / prevBar[4]) * 100;
 
   // header
-  const nw = c.text(d.name, M, 112, "b64");
-  c.text(d.symbol, M + nw + 16, 112, "r30", GRAY);
+  const nw = c.text(tickerOf(d), M, 112, "b64");
+  let hx = M + nw + 18;
+  if (d.cur) { const cw0 = c.measure(d.cur, "r26") + 18; c.box(hx, 112 - 34, cw0, 38, 2); c.text(d.cur, hx + 9, 112 - 8, "r26"); hx += cw0 + 16; }
+  if (d.name && d.name !== tickerOf(d)) c.text(d.name, hx, 112, "r30", GRAY);
   c.text(d.asof, W - M - 50, 92, "r26", 51, "right");
   c.text(`daily, last ${bars.length} sessions`, W - M - 50, 132, "r26", 51, "right");
   c.rect(8, 165, W - 16, 7);
@@ -129,10 +200,13 @@ export function renderChart(font, { d, tz, now }) {
   const Y = (v) => plotBot - ((v - lo) / (hi - lo || 1)) * (plotBot - plotTop);
   const slot = (px1 - px0 - 8) / bars.length, X = (i) => px0 + 4 + slot * (i + 0.5);
   // horizontal grid on "nice" steps
-  const step = niceStep((hi - lo) / 5);
+  const step = niceStep((hi - lo) / 8);
   for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
     const y = Math.round(Y(v)); c.rect(px0, y, px1 - px0, 1, LIGHT); c.text(fmt(v, step < 1 ? 2 : 0), px1 + 12, y + 9, "r26");
   }
+  c.text(d.cur ? `price, ${d.cur}` : "price", px1 + 12, py0 - 12, "r22", 51);
+  // weekly ticks along the bottom of the price panel, then the month grid + labels
+  bars.forEach((b, i) => { if (i > 0 && new Date(b[0]).getUTCDay() < new Date(bars[i - 1][0]).getUTCDay()) c.rect(Math.round(X(i) - slot / 2), py1 - 10, 2, 10, 0); });
   // month grid + labels
   const months = [];
   bars.forEach((b, i) => { if (i > 0 && b[0].slice(5, 7) !== bars[i - 1][0].slice(5, 7)) months.push([i, b[0]]); });
@@ -170,7 +244,8 @@ export function renderChart(font, { d, tz, now }) {
     c.rect(Math.round(X(i) - bw / 2), vy1 - hgt, bw, hgt, b[4] >= b[1] ? 153 : 0);
   });
   c.box(px0, vy0, px1 - px0, vy1 - vy0, 3);
-  c.text(compact(vmax), px1 + 12, vy0 + 30, "r26");
+  c.text(compact(vmax), px1 + 12, vy0 + 30, "r26"); c.text(compact(vmax / 2), px1 + 12, (vy0 + vy1) / 2 + 9, "r26"); c.text("0", px1 + 12, vy1, "r26");
+  c.rect(px0, Math.round((vy0 + vy1) / 2), px1 - px0, 1, LIGHT);
 
   // legend + footer
   const fy = 1612;
