@@ -192,7 +192,9 @@ prefetch() {  # refresh the Kindle's copy of the other pages every PREFETCH_EVER
 step() {  # step next|prev: draw the next/previous page from the Kindle's copy right away, then tell the Worker
   set -- $SWIPE_PAGES; cur=$(cat "$C/page" 2>/dev/null); i=0; k=0
   for p; do i=$((i+1)); [ "$p" = "$cur" ] && k=$i; done
-  if [ "$dir" = prev ]; then k=$(( k <= 1 ? $# : k - 1 )); else k=$(( k % $# + 1 )); fi
+  # The ends stop: no wrapping from the first page (Sleep) to the last (Inbox) or back.
+  if [ "$dir" = prev ]; then k=$(( k <= 1 ? 1 : k - 1 )); else k=$(( k >= $# ? $# : k + 1 )); fi
+  eval "page=\${$k}"; [ "$page" = "$cur" ] && return 0  # already at the end: nothing to draw
   eval "page=\${$k}"; echo "$page" > "$C/page"; date +%s > "$C/swiped"
   # The Sleep page is the Kindle's own: draw a picture, turn things off, and don't tell the Worker.
   if [ "$page" = sleep ]; then [ "$cur" = sleep ] || echo "$cur" > "$C/before-sleep"; sleep_enter; touch "$NOW"; return 0; fi
