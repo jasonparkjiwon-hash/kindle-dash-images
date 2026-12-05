@@ -333,13 +333,13 @@ export function renderNews(font, { items, tz, now, feeds, footer, bat }) {
 // Lyrics sit under the song details in two columns, read down the left column then the right.
 // They are split into sections that fill both columns; the page shows the section holding the line
 // being sung and only changes when the song reaches the next section (no per-line highlight).
-const NP_S = 672, LYR_TOP = 190 + NP_S + 34, LYR_LH = 60, LYR_GAP = 40, LYR_KEY = "r36", LYR_SPAN = 30000; // a section covers up to about 30 s of the song
+const NP_S = 672, LYR_TOP = 190 + NP_S + 34, LYR_LH = 60, LYR_GAP = 40, LYR_KEY = "r36";
 const lyrPages = new WeakMap();
 export function lyricSections(font, lyr) {
   if (lyrPages.has(lyr)) return lyrPages.get(lyr);
-  // Sections of about LYR_SPAN of the song (synced lyrics), or as many lines as fit, each split evenly
-  // over the two columns (left column first). The page changes when the song reaches the next section.
-  const c = new Canvas(1, 1, font), top = LYR_TOP + 50, rows = Math.floor((H - 80 - top) / LYR_LH) + 1;
+  // Sections that fill both columns (left column first, Jason: no empty space); the page changes when
+  // the song reaches the next section.
+  const c = new Canvas(1, 1, font), top = LYR_TOP + 50, rows = Math.floor((H - 100 - top) / LYR_LH) + 1;
   const colW = (W - 2 * M - LYR_GAP) / 2, secs = [];
   let sec = null;
   (lyr.lines || []).forEach((l, i) => {
@@ -347,17 +347,16 @@ export function lyricSections(font, lyr) {
     const parts = c.wrap(l.s, LYR_KEY, colW, 2), more = parts.length > 1 ? c.wrap(parts.slice(1).join(" "), LYR_KEY, colW - 30, 1) : [];
     if (more.length) parts.splice(1, parts.length - 1, ...more);
     const used = sec ? sec.items.reduce((n, it) => n + (it ? it.length : 0.5), 0) : 0;
-    const late = lyr.synced && sec && l.t - sec.t0 > LYR_SPAN;
-    if (!sec || late || used + parts.length > 2 * rows - 1) { sec = { first: i, t0: l.t || 0, items: [] }; secs.push(sec); }
+    if (!sec || used + parts.length > 2 * rows) { sec = { first: i, t0: l.t || 0, items: [] }; secs.push(sec); }
     sec.items.push(parts.map((t, j) => ({ t, x: j ? 30 : 0 })));
   });
   const pages = secs.map((sc) => {
     while (sc.items.length && sc.items.at(-1) === null) sc.items.pop();
-    const total = sc.items.reduce((n, it) => n + (it ? it.length : 0), 0), cols = [[], []];
+    const cols = [[], []];
     let col = 0, row = 0;
     for (const it of sc.items) {
-      if (it === null) { if (row > 0) cols[col].push(null); continue; }
-      if (col === 0 && row > 0 && (row + it.length > Math.ceil(total / 2) || row + it.length > rows)) { col = 1; row = 0; }
+      if (it === null) { if (row > 0) { cols[col].push(null); row += 0.5; } continue; }
+      if (col === 0 && row > 0 && row + it.length > rows) { col = 1; row = 0; } // fill the left column, then the right
       for (const p of it) { cols[col].push(p); row++; }
     }
     for (const cl of cols) while (cl.length && cl[0] === null) cl.shift();
@@ -379,10 +378,6 @@ function drawLyrics(c, lyr, idx) {
   const pages = lyricSections(c.font, lyr), page = pages[lyricSection(c.font, lyr, idx)];
   if (!page) return;
   const colW = (W - 2 * M - LYR_GAP) / 2;
-  // centre the section in the space under the rule
-  const hOf = (cl) => cl.reduce((h, t) => h + (t === null ? LYR_LH / 2 : LYR_LH), 0);
-  const blockH = Math.max(...page.cols.map(hOf)), room = H - 80 - (y0 - 36);
-  y0 += Math.max(0, Math.floor((room - blockH) / 2) - 10);
   page.cols.forEach((lines, k) => {
     let y = y0;
     for (const t of lines) { if (t === null) { y += LYR_LH / 2; continue; } if (y > H - 70) break; c.text(t.t, M + k * (colW + LYR_GAP) + t.x, y, LYR_KEY); y += LYR_LH; }
