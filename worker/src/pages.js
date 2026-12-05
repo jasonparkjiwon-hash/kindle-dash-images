@@ -28,7 +28,7 @@ export function battery(c, bat) {
 
 // ---------- home: clock + four live quote tiles ----------
 // Home layout, shared with the Worker's tap handling: header with a small clock, range tabs, then 2x3 tiles.
-const TAB_Y = 182, TAB_H = 72, TILE_TOP = 282, GAP = 26, ROWS = 3;
+const TAB_Y = 178, TAB_H = 50, TILE_TOP = 254, GAP = 26, ROWS = 3;
 export const HOME_RANGES = ["1D", "1W", "1M", "6M", "1Y"];
 export function homeLayout() {
   const tabW = (W - 2 * M) / HOME_RANGES.length;
@@ -49,7 +49,7 @@ export function renderHome(font, { quotes, tz, now, bat, footer, range = "1D" })
   for (const t of tabs) { // the chosen range is drawn inverted
     const on = t.range === range, x = Math.round(t.x) + 4, w = Math.round(t.w) - 8;
     if (on) c.rect(x, t.y, w, t.h, 0); else c.box(x, t.y, w, t.h, 2);
-    c.text(t.range, x + w / 2, t.y + 49, "b30", on ? 255 : 0, "center");
+    c.text(t.range, x + w / 2, t.y + 36, "b26", on ? 255 : 0, "center");
   }
   quotes.forEach((q, i) => { const t = tiles[i]; if (t) tile(c, q, t.x, t.y, t.w, t.h); });
 
@@ -66,18 +66,19 @@ export const tickerOf = (q) => q.yahoo || q.symbol || q.name || "?";
 function tile(c, q, x, y, w, h) {
   const p = 26;
   c.box(x, y, w, h, 3);
-  c.text(c.wrap(q?.name || tickerOf(q), "b36", w - 2 * p - 200, 1)[0] || "", x + p, y + 50, "b36"); // names, not tickers (Jason)
+  const nm = c.wrap(q?.name || tickerOf(q), "b36", w - 2 * p - 220, 1)[0] || ""; // names, not tickers, white on black (Jason)
+  c.rect(x + p - 10, y + 16, c.measure(nm, "b36") + 20, 46, 0); c.text(nm, x + p, y + 51, "b36", 255);
   if (!q || q.price == null) { c.text("no data", x + p, y + 130, "r30", GRAY); return; }
   c.text(q.asof || "", x + w - p, y + 46, "r22", 51, "right");
   const ch = q.price - q.prev, pct = (ch / q.prev) * 100;
 
   // price, then its currency in a small outlined label
   const priceStr = fmt(q.price, q.dp), cur = q.cur || "";
-  const curW = cur ? c.measure(cur, "r22") + 16 : 0;
+  const curW = cur ? c.measure(cur, "r22") : 0;
   const pk = c.fit(priceStr, ["b64", "b44"], w - 2 * p - curW - 14 - 190), pw = c.text(priceStr, x + p, y + 120, pk);
-  if (cur) { const bx = x + p + pw + 14; c.box(bx, y + 120 - 30, curW, 32, 2); c.text(cur, bx + 8, y + 120 - 7, "r22"); }
+  if (cur) c.text(cur, x + p + pw + 12, y + 120, "r22", 51); // plain label, no box (Jason)
   const chStr = fixMinus(`${ch >= 0 ? "▲" : "▼"} ${sign(ch)}${fmt(Math.abs(ch), q.dp)}  ${sign(ch)}${Math.abs(pct).toFixed(2)}%`);
-  c.text(chStr, x + p, y + 167, "b30"); // drops are not inverted (Jason)
+  c.text(chStr, x + p, y + 164, "r26"); // well below the price size; drops are not inverted (Jason)
   // today's open and previous close, then the range's high and low, stacked at the right
   if (q.dayOpen != null) c.text(`Open ${fmt(q.dayOpen, q.dp)}`, x + w - p, y + 90, "r22", 0, "right");
   if (q.prev != null) c.text(`Prev ${fmt(q.prev, q.dp)}`, x + w - p, y + 118, "r22", 0, "right");
