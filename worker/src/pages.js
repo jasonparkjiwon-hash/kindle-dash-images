@@ -66,8 +66,10 @@ export const tickerOf = (q) => q.yahoo || q.symbol || q.name || "?";
 function tile(c, q, x, y, w, h) {
   const p = 26;
   c.box(x, y, w, h, 3);
-  const nm = c.wrap(q?.name || tickerOf(q), "b36", w - 2 * p - 220, 1)[0] || ""; // names, not tickers, white on black (Jason)
-  c.rect(x + p - 10, y + 16, c.measure(nm, "b36") + 20, 46, 0); c.text(nm, x + p, y + 51, "b36", 255);
+  // names, not tickers, white on black (Jason); a long name steps down a size before it is ever cut
+  const full = q?.name || tickerOf(q), room = w - 2 * p - (q?.asof ? c.measure(q.asof, "r22") + 34 : 0);
+  const nk = c.fit(full, ["b36", "b30", "b26"], room), nm = c.measure(full, nk) <= room ? full : c.wrap(full, nk, room, 1)[0] || "";
+  c.rect(x + p - 10, y + 16, c.measure(nm, nk) + 20, 46, 0); c.text(nm, x + p, y + 51, nk, 255);
   if (!q || q.price == null) { c.text("no data", x + p, y + 130, "r30", GRAY); return; }
   c.text(q.asof || "", x + w - p, y + 46, "r22", 51, "right");
   const ch = q.price - q.prev, pct = (ch / q.prev) * 100;
@@ -88,12 +90,12 @@ function tile(c, q, x, y, w, h) {
   }
 
   if (q.fromInstinct && q.spark.length < 2) { c.text(q.sparkLabel || "", x + p, y + h - 24, "r22", GRAY); return; } // no made-up line
-  plot(c, q, x + p, y + 196, w - 2 * p - 92, h - 196 - 50);
+  plot(c, q, x + p, y + 196, w - 2 * p, h - 196 - 50);
 }
 
 // A tile's chart: framed plot, price grid labelled on the right, the range's starting level dotted,
 // the last price tagged on the axis, high and low marked, and time labels along the bottom.
-function plot(c, q, px, py, pw, ph) {
+function plot(c, q, px, py, fullW, ph) {
   const vals = q.spark.length ? q.spark : [q.prev, q.price], base = q.base ?? q.prev, n = vals.length;
   let lo = Math.min(...vals, base), hi = Math.max(...vals, base);
   if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
@@ -104,7 +106,11 @@ function plot(c, q, px, py, pw, ph) {
   const ses = q.range === "1D" && q.session && times ? q.session : null;
   const X = ses ? (i) => px + Math.max(0, Math.min(1, (times[i] - ses[0]) / (ses[1] - ses[0]))) * pw : (i) => px + (i / Math.max(n - 1, 1)) * pw;
 
-  const step = niceStep((hi - lo) / 4), ldp = step < 1 ? (step < 0.1 ? 2 : 1) : 0, ax = px + pw + 8;
+  const step = niceStep((hi - lo) / 4), ldp = step < 1 ? (step < 0.1 ? 2 : 1) : 0;
+  // the plot runs as wide as the tile allows once its own axis labels are measured (Jason: no empty strip)
+  let labW = c.measure(fmt(vals[n - 1], ldp), "r22") + 16;
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) labW = Math.max(labW, c.measure(fmt(v, ldp), "r22") + 10);
+  const pw = fullW - labW - 2, ax = px + pw + 8;
   const ly = Math.round(Y(vals[n - 1]));
   for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
     const yy = Math.round(Y(v)); c.rect(px, yy, pw, 1, LIGHT); c.rect(px + pw, yy, 6, 1, 0);
