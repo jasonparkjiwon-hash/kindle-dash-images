@@ -158,13 +158,17 @@ fetch() {  # returns 0 with a downloaded image in $C/new, 1 if unchanged or fail
     304) return 1 ;;
   esac
   rm -f "$C/new"; log "fetch failed (HTTP ${code:-none}, curl $(cat "$C/rc" 2>/dev/null): $(tail -n 1 "$C/err" 2>/dev/null | cut -c1-120)), keeping the last image"
-  asleep || lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null
+  asleep || [ -f "$C/waking" ] || lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null
   return 1
 }
 
 draw() {  # $1 = f for a full (flashing) refresh
   [ -s "$IMG" ] || return 0
+  # One draw at a time: a swipe, a tap and the main loop are separate processes, and two eips
+  # at once tear the screen. A lock older than 5 s is left over from a killed draw.
+  l=0; while ! mkdir /var/tmp/kdash.draw 2>/dev/null && [ $l -lt 25 ]; do usleep 200000 2>/dev/null || sleep 1; l=$((l+1)); done
   if [ "$1" = f ]; then eips -f -g "$IMG" >/dev/null 2>&1; else eips -g "$IMG" >/dev/null 2>&1; fi
+  rmdir /var/tmp/kdash.draw 2>/dev/null
   last_draw=$(date +%s)
 }
 
@@ -198,13 +202,14 @@ step() {  # step next|prev: draw the next/previous page from the Kindle's copy r
   eval "page=\${$k}"; echo "$page" > "$C/page"; date +%s > "$C/swiped"
   # The Sleep page is the Kindle's own: draw a picture, turn things off, and don't tell the Worker.
   if [ "$page" = sleep ]; then [ "$cur" = sleep ] || echo "$cur" > "$C/before-sleep"; sleep_enter; touch "$NOW"; return 0; fi
-  woke=; [ "$cur" = sleep ] && { woke=1; sleep_leave; }
+  woke=; [ "$cur" = sleep ] && { woke=1; touch "$C/waking"; }
   if [ -s "$C/p-$page.png" ]; then
     cp -f "$C/p-$page.png" "$IMG"; md5sum "$IMG" | cut -d' ' -f1 > "$C/shown"
     s=$(( $(cat "$C/swipes" 2>/dev/null || echo 0) + 1 )); echo "$s" > "$C/swipes"
     # Coming back from the picture: one clean full refresh, so none of it ghosts through.
     if [ -n "$woke" ] || [ $((s % SWIPE_FULL_EVERY)) -eq 0 ]; then draw f; else draw; fi
   fi
+  [ -n "$woke" ] && sleep_leave  # Wi-Fi back on after the page is up
   # Tell the Worker after a short pause, and only for the last of several quick swipes, so the phone
   # page agrees and the next check brings a fresh copy of this page.
   ( sleep 1; [ "$(cat "$C/page")" = "$page" ] || exit 0
@@ -309,7 +314,7 @@ run() {
     [ "$(cat /var/tmp/kdash.stop 2>/dev/null)" = "$(boot_id)" ] && { log "stopped by hand; not starting until 'kdash start' or a reboot"; exit 0; }
     rm -f /var/tmp/kdash.stop
   fi
-  echo $$ > "$PIDF"; mkdir -p "$C"; rm -f "$C/nocert" "$C"/ip.*  # ip.*: saved addresses from an older version
+  echo $$ > "$PIDF"; mkdir -p "$C"; rm -f "$C/nocert" "$C/waking" "$C"/ip.*; rmdir /var/tmp/kdash.draw 2>/dev/null  # ip.*: saved addresses from an older version
   log "start: checking $URL every ${INTERVAL}s"
   [ "$1" = now ] || sleep "${BOOT_DELAY:-0}"
   lipc-set-prop com.lab126.powerd preventScreenSaver 1 2>/dev/null
@@ -329,6 +334,9 @@ run() {
     if asleep; then  # Sleep page: nothing to fetch or draw; just wait for a swipe or a stop, once a second
       i=0; while [ $i -lt 60 ] && asleep && ! stopped; do sleep 1; i=$((i+1)); done
       rm -f "$NOW"; continue
+    fi
+    if [ -f "$C/waking" ]; then
+      wifi_wait 60 || log "sleep: Wi-Fi not back after 60 s"; rm -f "$C/waking"
     fi
     dns_first
     fetch; fetched=$?
