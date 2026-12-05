@@ -40,6 +40,12 @@ label{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
 .row{display:flex;gap:8px}input{flex:1;min-width:0;font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--fg)}
 .btn{font:inherit;font-weight:600;padding:11px 14px;border:0;border-radius:10px;background:var(--on);color:var(--onfg);cursor:pointer}
 .hint{font-size:13px;color:var(--mut);margin:6px 0 0}
+.art{margin-top:18px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px}
+.ah{display:flex;align-items:baseline;justify-content:space-between}.ah b{font-size:17px}.ah span{color:var(--mut);font-size:13px}
+.artgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}.artgrid:empty{display:none}
+.artgrid figure{position:relative;margin:0}.artgrid img{display:block;width:100%;aspect-ratio:1236/1648;object-fit:cover;background:#fff;border:1px solid var(--line);border-radius:8px}
+.artgrid figure button{position:absolute;top:4px;right:4px;width:28px;height:28px;border:0;border-radius:50%;background:rgba(0,0,0,.65);color:#fff;font:600 18px/1 inherit;cursor:pointer;padding:0}
+select{font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--fg)}
 </style></head><body><main>
 <header><h1>Kindle</h1><span id="seen"><i></i><span></span></span></header>
 <div class="status">
@@ -54,6 +60,13 @@ label{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
 </div>
 <div class="grid" id="pages"></div>
 <div id="msg"></div>
+<section class="art"><div class="ah"><b>Sleep pictures</b><span id="artn"></span></div>
+  <p class="hint">Shown on the Kindle's Sleep page (swipe right from Markets), a different one each time. Made gray and screen-sized on this phone, then kept private with your key.</p>
+  <div class="artgrid" id="arts"></div>
+  <div class="row" style="margin-top:10px"><button class="btn" id="artadd" style="flex:1">Add pictures</button>
+    <select id="artbg" aria-label="Edges"><option value="#ffffff">White edges</option><option value="#000000">Black edges</option></select></div>
+  <input id="artf" type="file" accept="image/*" multiple hidden>
+</section>
 <details id="set"><summary>Settings</summary>
   <label for="key">Key</label><div class="row"><input id="key" type="password" placeholder="SHOW_KEY" autocomplete="current-password"><button class="btn" id="savekey">Save</button></div>
   <p class="hint">Saved in this browser only.</p>
@@ -115,6 +128,47 @@ async function pick(b,p){b.classList.add('busy');const r=await call('/show',{pag
 $('#settz').onclick=async()=>{const r=await call('/show',{tz:$('#tz').value.trim()});if(r){msg('Time zone set.');refreshImgs()}};
 $('#settrack').onclick=async()=>{const r=await call('/nowplaying',{title:$('#tt').value.trim(),artist:$('#ta').value.trim(),album:$('#tb').value.trim()});if(r){msg('Track set.');refreshImgs()}};
 function refreshImgs(){document.querySelectorAll('.card img').forEach(i=>{i.src=i.src.replace(/t=\\d+/,'t='+Date.now())})}
+// Sleep pictures: fit to the Kindle's 1236x1648 screen, turn gray, dither to its 16 grays, and
+// send as an 8-bit gray PNG (made here, so the Worker does no image work).
+async function kindlePng(file,bg){
+  const W=1236,H=1648,bmp=await createImageBitmap(file),c=document.createElement('canvas');c.width=W;c.height=H;
+  const x=c.getContext('2d',{willReadFrequently:true});x.fillStyle=bg;x.fillRect(0,0,W,H);
+  const s=Math.min(W/bmp.width,H/bmp.height),w=Math.round(bmp.width*s),h=Math.round(bmp.height*s);
+  x.imageSmoothingQuality='high';x.drawImage(bmp,(W-w)>>1,(H-h)>>1,w,h);bmp.close&&bmp.close();
+  const d=x.getImageData(0,0,W,H).data,g=new Float32Array(W*H);
+  for(let i=0;i<W*H;i++)g[i]=.299*d[i*4]+.587*d[i*4+1]+.114*d[i*4+2];
+  const raw=new Uint8Array(H*(W+1));  // each row: filter byte 0, then W gray bytes
+  for(let y=0;y<H;y++)for(let x0=0;x0<W;x0++){const i=y*W+x0,v=g[i],q=Math.max(0,Math.min(255,Math.round(v/17)*17)),e=v-q;
+    raw[y*(W+1)+1+x0]=q;  // Floyd-Steinberg
+    if(x0+1<W)g[i+1]+=e*7/16;if(y+1<H){if(x0>0)g[i+W-1]+=e*3/16;g[i+W]+=e*5/16;if(x0+1<W)g[i+W+1]+=e/16}}
+  const z=new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+  const crcT=kindlePng.t||(kindlePng.t=Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0}));
+  const chunk=(type,data)=>{const b=new Uint8Array(12+data.length),v=new DataView(b.buffer);v.setUint32(0,data.length);
+    for(let i=0;i<4;i++)b[4+i]=type.charCodeAt(i);b.set(data,8);let c=0xffffffff;for(let i=4;i<8+data.length;i++)c=crcT[(c^b[i])&255]^(c>>>8);
+    v.setUint32(8+data.length,(c^0xffffffff)>>>0);return b};
+  const hd=new Uint8Array(13),hv=new DataView(hd.buffer);hv.setUint32(0,W);hv.setUint32(4,H);hd[8]=8;  // 8-bit, colour type 0 (gray)
+  return new Blob([new Uint8Array([137,80,78,71,13,10,26,10]),chunk('IHDR',hd),chunk('IDAT',z),chunk('IEND',new Uint8Array(0))],{type:'image/png'});
+}
+async function arts(){
+  if(!key){$('#artn').textContent='needs your key';return}
+  const r=await fetch('/art.json?'+new URLSearchParams({key}),{cache:'no-store'});if(!r.ok)return;
+  const j=await r.json(),g=$('#arts');g.innerHTML='';$('#artn').textContent=j.items.length?j.items.length+' saved':'none yet';
+  for(const a of j.items){const f=document.createElement('figure');f.innerHTML='<img alt="" loading="lazy"><button aria-label="Delete">×</button>';
+    f.querySelector('img').src='/art/'+a.id+'.png?'+new URLSearchParams({key});f.querySelector('img').alt=a.name;
+    f.querySelector('button').onclick=async()=>{if(!confirm('Delete '+a.name+'?'))return;
+      const d=await fetch('/art/'+a.id+'?'+new URLSearchParams({key}),{method:'DELETE'});msg(d.ok?'Deleted. The Kindle drops it next time it checks.':await d.text());arts()};
+    g.append(f)}
+}
+$('#artadd').onclick=()=>{if(!key){$('#set').open=true;msg('Enter your key in Settings first.')}else $('#artf').click()};
+$('#artf').onchange=async e=>{const fs=[...e.target.files];e.target.value='';let ok=0;
+  for(let i=0;i<fs.length;i++){const f=fs[i];msg('Preparing '+(i+1)+' of '+fs.length+'…');
+    try{const png=await kindlePng(f,$('#artbg').value);
+      const r=await fetch('/art?'+new URLSearchParams({key,name:f.name.replace(/\\.[^.]*$/,'')}),{method:'POST',body:png});
+      if(!r.ok)throw new Error(await r.text());ok++}
+    catch(err){msg(f.name+': '+(err.message||err));await new Promise(r=>setTimeout(r,2500))}}
+  if(ok)msg(ok+(ok>1?' pictures':' picture')+' added. The Kindle copies them within a few seconds while it is awake.');arts()};
+$('#savekey').addEventListener('click',()=>arts());
+arts();
 load(true);setInterval(()=>{if(!document.hidden)load()},10000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
 </script></body></html>`;
