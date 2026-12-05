@@ -12,6 +12,8 @@
 //   GET /spotify/login?key=…  sign in to Spotify once, for live Now playing (needs SPOTIFY_CLIENT_ID/SECRET)
 //   POST /instinct?key=<INSTINCT_KEY>  body {"stocks":[…],"headlines":[…],"inbox":[…]}   Instinct sets the Markets
 //                              tiles, the News headlines and the Inbox (see instinct.js). GET /instinct.json?key=… shows what it sent.
+//   POST /art, GET /art.json, GET /art/<id>.png, DELETE /art/<id>   (all ?key=…) the Sleep page's
+//                              pictures, sent from the phone page and kept private (see art.js)
 //   GET /pages                 JSON: pages and what is showing now
 //   GET /                      a small phone-friendly control page
 //
@@ -27,6 +29,7 @@ import { claudeInbox, headlines, nowPlaying, cover, lyrics, DEFAULT_FEEDS } from
 import { controlPage } from "./control.js";
 import { parseFeed, applyFeed, freshHeadlines, instinctForm } from "./instinct.js";
 import { spotifyReady, loginUrl, finishLogin, spotifyNow } from "./spotify.js";
+import { artProblem, artName, validArtId, newArtId, ART_MAX_ITEMS } from "./art.js";
 
 const font = loadFont(fontBin, hangulBin);
 // The four main pages, in swipe order. Charts and repo images still work by name, just not in the picker.
@@ -81,6 +84,8 @@ export class Dash extends DurableObject {
         const res = await this.image(this.state.page, request);
         // The front light picked on the phone; the Kindle sets it when this number changes.
         if (this.state.light != null) res.headers.set("x-light", String(this.state.light));
+        // The Sleep pictures' version; the Kindle fetches the list when this changes.
+        if (this.state.artVer) res.headers.set("x-art", String(this.state.artVer));
         return res;
       }
       const m = path.match(/^\/page\/(.+)\.png$/);
@@ -93,6 +98,7 @@ export class Dash extends DurableObject {
       if (path === "/instinct") return await this.setInstinct(url, request);
       if (path === "/instinct.json") { const denied = this.authError(url, request, this.env.INSTINCT_KEY); return denied || json({ ...(this.state.instinct || {}), cleared: this.state.cleared || {} }); } // holds inbox items: key needed
       if (path === "/tap") return await this.tap(url, request);
+      if (path === "/art" || path === "/art.json" || path.startsWith("/art/")) return await this.art(url, request, path);
       if (path === "/spotify/login") return await this.spotifyLogin(url, request);
       if (path === "/spotify/callback") return await this.spotifyCallback(url);
       if (path === "/pages") {
@@ -157,6 +163,39 @@ export class Dash extends DurableObject {
     if (light != null) this.state.light = +light;
     await this.ctx.storage.put("state", this.state);
     return json({ ok: true, showing: this.state.page, tz: this.state.tz, light: this.state.light ?? null });
+  }
+
+  // Sleep-page pictures (art.js). Bytes live under "art:<id>", the list in state.art.
+  async art(url, request, path) {
+    const denied = this.authError(url, request); if (denied) return denied;
+    const list = (this.state.art ||= []);
+    const view = () => json({ ver: this.state.artVer || 0, items: list });
+    if (path === "/art.json" && request.method === "GET") return view();
+    if (path === "/art" && request.method === "POST") {
+      if (list.length >= ART_MAX_ITEMS) return text(`already ${ART_MAX_ITEMS} pictures; delete one first`, 400);
+      const b = new Uint8Array(await request.arrayBuffer());
+      const why = artProblem(b); if (why) return text(`not saved: ${why}`, 400);
+      const id = newArtId();
+      await this.ctx.storage.put(`art:${id}`, b);
+      list.push({ id, name: artName(url.searchParams.get("name")), size: b.length, at: Date.now() });
+      this.state.artVer = Date.now();
+      await this.ctx.storage.put("state", this.state);
+      return view();
+    }
+    const m = path.match(/^\/art\/([0-9a-f]+)(\.png)?$/), id = m && m[1];
+    if (!validArtId(id) || !list.some((x) => x.id === id)) return text("no such picture", 404);
+    if (request.method === "GET" && m[2]) {
+      const b = await this.ctx.storage.get(`art:${id}`);
+      return b ? new Response(b, { headers: { "content-type": "image/png", "cache-control": "private, max-age=86400" } }) : text("no such picture", 404);
+    }
+    if (request.method === "DELETE" || (request.method === "POST" && url.searchParams.get("delete") === "1")) {
+      await this.ctx.storage.delete(`art:${id}`);
+      this.state.art = list.filter((x) => x.id !== id);
+      this.state.artVer = Date.now();
+      await this.ctx.storage.put("state", this.state);
+      return json({ ver: this.state.artVer, items: this.state.art });
+    }
+    return text("method not allowed", 405);
   }
 
   async setTrack(url, request) {
