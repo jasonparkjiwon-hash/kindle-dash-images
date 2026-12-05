@@ -441,14 +441,25 @@ export function renderNowPlaying(font, { track, art, tz, now, bat, lyr, pos }) {
     const S = NP_S, ax = M, ay = 190, rx = M + S + 40, rw = W - M - rx;
     if (art) { c.image(art.gray, art.w, art.h, ax, ay, S, S); c.box(ax - 3, ay - 3, S + 6, S + 6, 3); }
     else { c.rect(ax, ay, S, S, 238); c.box(ax, ay, S, S, 3); c.circle(ax + S / 2, ay + S / 2, 130, 0); c.circle(ax + S / 2, ay + S / 2, 34, 238); }
-    const tKey = c.fit(track.title, ["b64", "b44"], rw * 3);
-    const lh = tKey === "b64" ? 70 : 52, tl = c.wrap(track.title, tKey, rw, 4);
-    let y = ay + (tKey === "b64" ? 52 : 40);
-    tl.forEach((l, i) => c.text(l, rx, y + i * lh, tKey)); y += (tl.length - 1) * lh + 56;
-    for (const l of c.wrap(track.artist, "b44", rw, 2)) { c.text(l, rx, y + 8, "b44"); y += 58; }
-    y += 4;
-    for (const l of track.album ? c.wrap(track.album, "r26", rw, 2) : []) { c.text(l, rx, y, "r26", GRAY); y += 38; }
-    soundwave(c, rx, y + 10, rw, ay + S - 50 - (y + 10), track.title || "");
+    // bigger title, artist and album (Jason): the largest set of sizes that still leaves room for the soundwave
+    const LH = { b110: 112, b64: 70, b44: 52, r36: 48, r30: 42, r26: 38 }, ASC = { b110: 86, b64: 52, b44: 40 };
+    const fits = (k, n) => { const ls = c.wrap(track.title, k, rw, 9); return ls.length <= n && ls.every((l) => c.measure(l, k) <= rw); };
+    const sets = [["b110", 2, "b64", "r36"], ["b64", 3, "b64", "r36"], ["b64", 4, "b44", "r30"], ["b44", 4, "b44", "r26"]];
+    const layout = ([tk, tn, ak, bk]) => {
+      let y = ay + ASC[tk] + (Math.min(c.wrap(track.title, tk, rw, tn).length, tn) - 1) * LH[tk] + LH[ak] + 6;
+      y += c.wrap(track.artist, ak, rw, 2).length * (LH[ak] + 4) + 6;
+      if (track.album) y += c.wrap(track.album, bk, rw, 2).length * LH[bk];
+      return y;
+    };
+    const set = sets.find((st) => fits(st[0], st[1]) && ay + S - 50 - (layout(st) + 10) >= 150) || sets[sets.length - 1];
+    const [tKey, tMax, aKey, bKey] = set, tl = c.wrap(track.title, tKey, rw, tMax);
+    let y = ay + ASC[tKey];
+    tl.forEach((l, i) => c.text(l, rx, y + i * LH[tKey], tKey)); y += (tl.length - 1) * LH[tKey] + LH[aKey] + 6;
+    for (const l of c.wrap(track.artist, aKey, rw, 2)) { c.text(l, rx, y, aKey); y += LH[aKey] + 4; }
+    y += 6;
+    for (const l of track.album ? c.wrap(track.album, bKey, rw, 2) : []) { c.text(l, rx, y, bKey, GRAY); y += LH[bKey]; }
+    const room = ay + S - 50 - (y + 10), waveH = Math.max(0, Math.round(Math.min(room, 400) * 2 / 3)); // two thirds as tall as before (Jason)
+    soundwave(c, rx, ay + S - 50 - waveH, rw, waveH, track.title || "");
     if (status) c.text(status, rx, Math.max(y + 10, ay + S - 6), "b26");
     drawLyrics(c, lyr, lyricLine(lyr, pos, track.duration));
     return footer();
