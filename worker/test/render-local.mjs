@@ -6,6 +6,7 @@ import { renderHome, renderChart, renderNews, renderNowPlaying, renderInbox } fr
 import { decodePng } from "../src/png.js";
 import { SAMPLE_TRACK } from "../src/feeds.js";
 import { TICKERS } from "../src/data.js";
+import { parseFeed } from "../src/instinct.js";
 
 const font = loadFont(readFileSync(new URL("../src/font.bin", import.meta.url)), readFileSync(new URL("../src/hangul.bin", import.meta.url)));
 // Tickers without a data file yet (added before the chart workflow's next run) borrow KOSPI's bars.
@@ -65,7 +66,8 @@ const inbox = [
   { title: "Paid the October card bill", source: "Bank", status: "done" },
 ].map((x) => ({ from: "", note: "", allDay: false, urgent: false, status: "todo", id: x.title.toLowerCase(), ...x }));
 await out("inbox", () => renderInbox(font, { data: { items: inbox, at: now.getTime() - 600e3 }, tz, now, bat: { level: 12, charging: true } }));
-const claudeItems = JSON.parse(readFileSync(new URL("../../data/inbox-claude.json", import.meta.url))).inbox.map((x) => ({ from: "", note: "", allDay: false, urgent: false, at: 0, source: "Claude", ...x }));
+// Through parseFeed, as the Worker does, so dates in the file ("at") become times.
+const claudeItems = parseFeed({ inbox: JSON.parse(readFileSync(new URL("../../data/inbox-claude.json", import.meta.url))).inbox }).inbox.map((x) => ({ ...x, source: x.source || "Claude" }));
 await out("inbox-claude-only", () => renderInbox(font, { data: { items: claudeItems, at: 0, claudeAt: now.getTime() - 300e3 }, tz, now, bat }));
 await out("inbox-empty", () => renderInbox(font, { data: { items: [], at: now.getTime() - 26 * 3600e3 }, tz, now, bat }));
 await out("inbox-waiting", () => renderInbox(font, { data: null, tz, now, bat }));
