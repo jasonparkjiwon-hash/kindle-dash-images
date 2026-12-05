@@ -77,13 +77,14 @@ export async function quote(env, t, range = "1D") {
         if (closes.length > 1) { spark = [...closes.slice(0, -1), m.regularMarketPrice]; times = ts; sparkLabel = R[3]; base = closes[0]; session = null; }
       } catch (e) { /* keep today's line */ }
     }
-    return { ...t, cur: m.currency && !t.cur ? m.currency : t.cur, price: m.regularMarketPrice, prev, base, open, spark, times, tz, session, range: sparkLabel === "today" ? "1D" : range,
+    const opens = r.indicators?.quote?.[0]?.open || [], dayOpen = m.regularMarketOpen ?? opens.find((v) => v != null) ?? null;
+    return { ...t, cur: m.currency && !t.cur ? m.currency : t.cur, price: m.regularMarketPrice, prev, dayOpen, base, open, spark, times, tz, session, range: sparkLabel === "today" ? "1D" : range,
       sparkLabel, asof: asofText(m, open), live: true };
   } catch (e) {
     const d = await repoJson(env, t.id);
     const b = d.bars, last = b[b.length - 1], prev = b[b.length - 2];
     const tail = b.slice(-30);
-    return { ...t, price: last[4], prev: prev[4], open: false, spark: tail.map((x) => x[4]), times: tail.map((x) => Date.parse(x[0] + "T12:00:00Z") / 1000), tz: "UTC", range: "1M",
+    return { ...t, price: last[4], prev: prev[4], dayOpen: last[1], open: false, spark: tail.map((x) => x[4]), times: tail.map((x) => Date.parse(x[0] + "T12:00:00Z") / 1000), tz: "UTC", range: "1M",
       sparkLabel: "30 days", asof: d.asof, live: false, err: e.message };
   }
 }
