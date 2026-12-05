@@ -22,7 +22,7 @@ async function out(name, fn) {
   writeFileSync(new URL(`./out/${name}.png`, import.meta.url), png);
 }
 const dayTs = (iso) => Date.parse(iso + "T12:00:00Z") / 1000;
-const quotes = TICKERS.map((t) => { const b = data[t.id].bars; return { ...t, price: b.at(-1)[4], prev: b.at(-2)[4], open: t.id === "IXIC", spark: b.slice(-30).map((x) => x[4]), times: b.slice(-30).map((x) => dayTs(x[0])), tz: "UTC", range: "1M", sparkLabel: "30 days", asof: data[t.id].asof, live: true }; });
+const quotes = TICKERS.map((t) => { const b = data[t.id].bars; return { ...t, price: b.at(-1)[4], prev: b.at(-2)[4], dayOpen: b.at(-1)[1], open: t.id === "IXIC", spark: b.slice(-30).map((x) => x[4]), times: b.slice(-30).map((x) => dayTs(x[0])), tz: "UTC", range: "1M", sparkLabel: "30 days", asof: data[t.id].asof, live: true }; });
 // 1D: a made-up intraday walk from the previous close to the price, 5-minute bars across each market's session
 const intraday = (q) => {
   const kr = /KS|KRW/.test(q.yahoo), tzx = kr ? "Asia/Seoul" : "America/New_York";

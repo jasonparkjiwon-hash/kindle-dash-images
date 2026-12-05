@@ -28,7 +28,7 @@ export function battery(c, bat) {
 
 // ---------- home: clock + four live quote tiles ----------
 // Home layout, shared with the Worker's tap handling: header with a small clock, range tabs, then 2x3 tiles.
-const TAB_Y = 182, TAB_H = 72, TILE_TOP = 282, GAP = 26, ROWS = 3;
+const TAB_Y = 178, TAB_H = 50, TILE_TOP = 254, GAP = 26, ROWS = 3;
 export const HOME_RANGES = ["1D", "1W", "1M", "6M", "1Y"];
 export function homeLayout() {
   const tabW = (W - 2 * M) / HOME_RANGES.length;
@@ -49,7 +49,7 @@ export function renderHome(font, { quotes, tz, now, bat, footer, range = "1D" })
   for (const t of tabs) { // the chosen range is drawn inverted
     const on = t.range === range, x = Math.round(t.x) + 4, w = Math.round(t.w) - 8;
     if (on) c.rect(x, t.y, w, t.h, 0); else c.box(x, t.y, w, t.h, 2);
-    c.text(t.range, x + w / 2, t.y + 49, "b30", on ? 255 : 0, "center");
+    c.text(t.range, x + w / 2, t.y + 36, "b26", on ? 255 : 0, "center");
   }
   quotes.forEach((q, i) => { const t = tiles[i]; if (t) tile(c, q, t.x, t.y, t.w, t.h); });
 
@@ -66,20 +66,22 @@ export const tickerOf = (q) => q.yahoo || q.symbol || q.name || "?";
 function tile(c, q, x, y, w, h) {
   const p = 26;
   c.box(x, y, w, h, 3);
-  c.text(c.wrap(q?.name || tickerOf(q), "b36", w - 2 * p - 200, 1)[0] || "", x + p, y + 50, "b36"); // names, not tickers (Jason)
+  const nm = c.wrap(q?.name || tickerOf(q), "b36", w - 2 * p - 220, 1)[0] || ""; // names, not tickers, white on black (Jason)
+  c.rect(x + p - 10, y + 16, c.measure(nm, "b36") + 20, 46, 0); c.text(nm, x + p, y + 51, "b36", 255);
   if (!q || q.price == null) { c.text("no data", x + p, y + 130, "r30", GRAY); return; }
   c.text(q.asof || "", x + w - p, y + 46, "r22", 51, "right");
   const ch = q.price - q.prev, pct = (ch / q.prev) * 100;
 
   // price, then its currency in a small outlined label
   const priceStr = fmt(q.price, q.dp), cur = q.cur || "";
-  const curW = cur ? c.measure(cur, "r22") + 16 : 0;
-  const pk = c.fit(priceStr, ["b64", "b44"], w - 2 * p - curW - 14), pw = c.text(priceStr, x + p, y + 120, pk);
-  if (cur) { const bx = x + p + pw + 14; c.box(bx, y + 120 - 30, curW, 32, 2); c.text(cur, bx + 8, y + 120 - 7, "r22"); }
+  const curW = cur ? c.measure(cur, "r22") : 0;
+  const pk = c.fit(priceStr, ["b64", "b44"], w - 2 * p - curW - 14 - 190), pw = c.text(priceStr, x + p, y + 120, pk);
+  if (cur) c.text(cur, x + p + pw + 12, y + 120, "r22", 51); // plain label, no box (Jason)
   const chStr = fixMinus(`${ch >= 0 ? "▲" : "▼"} ${sign(ch)}${fmt(Math.abs(ch), q.dp)}  ${sign(ch)}${Math.abs(pct).toFixed(2)}%`);
-  if (ch < 0) { const tw = c.measure(chStr, "b30") + 20; c.rect(x + p - 10, y + 134, tw, 44, 0); c.text(chStr, x + p, y + 167, "b30", 255); }
-  else c.text(chStr, x + p, y + 167, "b30");
-  // the range's high and low, stacked at the right of the change line
+  c.text(chStr, x + p, y + 164, "r26"); // well below the price size; drops are not inverted (Jason)
+  // today's open and previous close, then the range's high and low, stacked at the right
+  if (q.dayOpen != null) c.text(`Open ${fmt(q.dayOpen, q.dp)}`, x + w - p, y + 90, "r22", 0, "right");
+  if (q.prev != null) c.text(`Prev ${fmt(q.prev, q.dp)}`, x + w - p, y + 118, "r22", 0, "right");
   if (q.spark.length > 2) {
     const hi = Math.max(...q.spark), lo = Math.min(...q.spark);
     c.text(`H ${fmt(hi, q.dp)}`, x + w - p, y + 146, "r22", 0, "right"); c.text(`L ${fmt(lo, q.dp)}`, x + w - p, y + 174, "r22", 0, "right");
@@ -112,7 +114,8 @@ function plot(c, q, px, py, pw, ph) {
   c.polyline(vals.map((v, i) => [X(i), Y(v)]), 3, 0);
   // last price tag on the axis
   const ts = fmt(vals[n - 1], ldp);
-  c.rect(px + pw + 2, ly - 15, c.measure(ts, "r22") + 14, 30, 0); c.text(ts, ax + 1, ly + 8, "r22", 255);
+  const tw = c.measure(ts, "r22") + 14; // outlined, not black (Jason)
+  c.rect(px + pw + 2, ly - 15, tw, 30, 255); c.box(px + pw + 2, ly - 15, tw, 30, 2, 0); c.text(ts, ax + 1, ly + 8, "r22", 0);
   c.box(px, py, pw, ph, 2, 0);
 
   // time axis
@@ -180,8 +183,7 @@ export function renderChart(font, { d, tz, now }) {
   c.text(priceStr, 55, 290, c.fit(priceStr, ["b110", "b64"], 480));
   const chStr = fixMinus(`${ch >= 0 ? "▲" : "▼"}  ${sign(ch)}${fmt(Math.abs(ch), d.dp)}  ${sign(ch)}${Math.abs(pct).toFixed(2)}%`);
   const cw = c.measure(chStr, "b36") + 44;
-  if (ch < 0) { c.rect(55, 318, cw, 62); c.text(chStr, 77, 362, "b36", 255); }
-  else { c.box(55, 318, cw, 62, 4); c.text(chStr, 77, 362, "b36"); }
+  c.box(55, 318, cw, 62, 4); c.text(chStr, 77, 362, "b36"); // drops are not inverted (Jason)
 
   // stats grid
   const six = all.slice(-126), hi6 = Math.max(...six.map((b) => b[2])), lo6 = Math.min(...six.map((b) => b[3]));
@@ -233,7 +235,7 @@ export function renderChart(font, { d, tz, now }) {
   if (iLo >= 0) { c.triangle(X(iLo), Y(lo6) + 14, 16, true); c.text(`${fmt(lo6, d.dp)} · ${shortDay(bars[iLo][0])}`, clampX(c, X(iLo), `${fmt(lo6, d.dp)} · ${shortDay(bars[iLo][0])}`, "b26", px0, px1), Y(lo6) + 52, "b26"); }
   // last price line + tag
   const ly = Math.round(Y(last[4])); c.hdots(px0, px1, ly, 0, 3, 4, 2);
-  c.rect(px1 + 4, ly - 22, W - px1 - 16, 44); c.text(fmt(last[4], 0), px1 + 12, ly + 10, "b26", 255);
+  c.rect(px1 + 4, ly - 22, W - px1 - 16, 44, 255); c.box(px1 + 4, ly - 22, W - px1 - 16, 44, 3); c.text(fmt(last[4], 0), px1 + 12, ly + 10, "b26");
   c.box(px0, py0, px1 - px0, py1 - py0, 3);
 
   // volume panel
