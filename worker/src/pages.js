@@ -335,13 +335,16 @@ export function renderNews(font, { items, tz, now, feeds, footer, bat }) {
 // Lyrics sit under the song details in two columns, read down the left column then the right.
 // They are split into sections that fill both columns; the page shows the section holding the line
 // being sung and only changes when the song reaches the next section (no per-line highlight).
-const NP_S = 672, LYR_TOP = 190 + NP_S + 34, LYR_LH = 60, LYR_GAP = 40, LYR_KEY = "r36";
+// Lyrics run from just under the cover to just above the footer (Jason: no space above or below):
+// as many rows as fit at 56 px or more, then spread so the last row sits on the bottom line.
+const NP_S = 672, LYR_TOP = 190 + NP_S + 22, LYR_Y0 = LYR_TOP + 46, LYR_BOTTOM = H - 66, LYR_GAP = 40, LYR_KEY = "r36";
+const LYR_ROWS = Math.floor((LYR_BOTTOM - LYR_Y0) / 56) + 1, LYR_LH = (LYR_BOTTOM - LYR_Y0) / (LYR_ROWS - 1);
 const lyrPages = new WeakMap();
 export function lyricSections(font, lyr) {
   if (lyrPages.has(lyr)) return lyrPages.get(lyr);
   // Sections that fill both columns (left column first, Jason: no empty space); the page changes when
   // the song reaches the next section.
-  const c = new Canvas(1, 1, font), top = LYR_TOP + 50, rows = Math.floor((H - 100 - top) / LYR_LH) + 1;
+  const c = new Canvas(1, 1, font), rows = LYR_ROWS;
   const colW = (W - 2 * M - LYR_GAP) / 2, secs = [];
   let sec = null;
   (lyr.lines || []).forEach((l, i) => {
@@ -375,14 +378,14 @@ export function lyricSection(font, lyr, idx) {
 }
 function drawLyrics(c, lyr, idx) {
   let y0 = LYR_TOP;
-  c.rect(M, y0, W - 2 * M, 3); y0 += 50;
+  c.rect(M, y0, W - 2 * M, 3); y0 = LYR_Y0;
   if (lyr.instrumental) { c.text("Instrumental", M, y0 + 10, "r30", GRAY); return; }
   const pages = lyricSections(c.font, lyr), page = pages[lyricSection(c.font, lyr, idx)];
   if (!page) return;
   const colW = (W - 2 * M - LYR_GAP) / 2;
   page.cols.forEach((lines, k) => {
     let y = y0;
-    for (const t of lines) { if (t === null) { y += LYR_LH / 2; continue; } if (y > H - 70) break; c.text(t.t, M + k * (colW + LYR_GAP) + t.x, y, LYR_KEY); y += LYR_LH; }
+    for (const t of lines) { if (t === null) { y += LYR_LH / 2; continue; } if (y > LYR_BOTTOM + 1) break; c.text(t.t, M + k * (colW + LYR_GAP) + t.x, Math.round(y), LYR_KEY); y += LYR_LH; }
   });
 }
 // A static, decorative soundwave filling the space under the song details: a dense recorded-audio
