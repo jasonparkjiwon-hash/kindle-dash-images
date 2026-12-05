@@ -2,12 +2,12 @@
 // workflow commits to the repo (data/<id>.json, refreshed every 30 min on weekdays).
 
 export const TICKERS = [
-  { id: "KS11", yahoo: "^KS11", name: "KOSPI", symbol: "KS11", dp: 2 },
-  { id: "000660_KS", yahoo: "000660.KS", name: "SK hynix", symbol: "000660.KS", dp: 0 },
-  { id: "IXIC", yahoo: "^IXIC", name: "Nasdaq", symbol: "IXIC", dp: 2 },
-  { id: "GSPC", yahoo: "^GSPC", name: "S&P 500", symbol: "GSPC", dp: 2 },
-  { id: "SOXL", yahoo: "SOXL", name: "Direxion SOXL", symbol: "SOXL", dp: 2 },
-  { id: "USDKRW", yahoo: "KRW=X", name: "USD/KRW", symbol: "KRW=X", dp: 2 },
+  { id: "KS11", yahoo: "^KS11", name: "KOSPI", symbol: "KS11", dp: 2, cur: "KRW" },
+  { id: "000660_KS", yahoo: "000660.KS", name: "SK hynix", symbol: "000660.KS", dp: 0, cur: "KRW" },
+  { id: "IXIC", yahoo: "^IXIC", name: "Nasdaq", symbol: "IXIC", dp: 2, cur: "USD" },
+  { id: "GSPC", yahoo: "^GSPC", name: "S&P 500", symbol: "GSPC", dp: 2, cur: "USD" },
+  { id: "SOXL", yahoo: "SOXL", name: "Direxion SOXL", symbol: "SOXL", dp: 2, cur: "USD" },
+  { id: "USDKRW", yahoo: "KRW=X", name: "USD/KRW", symbol: "KRW=X", dp: 2, cur: "KRW per USD" },
 ];
 export const tickerById = (id) => TICKERS.find((t) => t.id === id);
 
@@ -66,21 +66,33 @@ export async function quote(env, t, range = "1D") {
     const r = await yahoo(t.yahoo, "1d", "5m", 60);
     const m = r.meta, open = marketState(m);
     const prev = m.chartPreviousClose ?? m.previousClose;
-    let spark = (r.indicators?.quote?.[0]?.close || []).filter((x) => x != null), sparkLabel = "today", base = prev;
+    let [spark, times] = series(r), sparkLabel = "today", base = prev;
+    const reg = m.currentTradingPeriod?.regular, tz = m.exchangeTimezoneName || "UTC";
+    let session = reg ? [reg.start, reg.end] : null; // the 1D line is placed by clock time across the session
     const R = RANGES[range];
     if (R && range !== "1D") {
       try {
         const rr = await yahoo(t.yahoo, R[0], R[1], R[2]);
-        const closes = (rr.indicators?.quote?.[0]?.close || []).filter((x) => x != null);
-        if (closes.length > 1) { spark = [...closes.slice(0, -1), m.regularMarketPrice]; sparkLabel = R[3]; base = closes[0]; }
+        const [closes, ts] = series(rr);
+        if (closes.length > 1) { spark = [...closes.slice(0, -1), m.regularMarketPrice]; times = ts; sparkLabel = R[3]; base = closes[0]; session = null; }
       } catch (e) { /* keep today's line */ }
     }
-    return { ...t, price: m.regularMarketPrice, prev, base, open, spark, sparkLabel, asof: asofText(m, open), live: true };
+    return { ...t, cur: m.currency && !t.cur ? m.currency : t.cur, price: m.regularMarketPrice, prev, base, open, spark, times, tz, session, range: sparkLabel === "today" ? "1D" : range,
+      sparkLabel, asof: asofText(m, open), live: true };
   } catch (e) {
     const d = await repoJson(env, t.id);
     const b = d.bars, last = b[b.length - 1], prev = b[b.length - 2];
-    return { ...t, price: last[4], prev: prev[4], open: false, spark: b.slice(-30).map((x) => x[4]), sparkLabel: "30 days", asof: d.asof, live: false, err: e.message };
+    const tail = b.slice(-30);
+    return { ...t, price: last[4], prev: prev[4], open: false, spark: tail.map((x) => x[4]), times: tail.map((x) => Date.parse(x[0] + "T12:00:00Z") / 1000), tz: "UTC", range: "1M",
+      sparkLabel: "30 days", asof: d.asof, live: false, err: e.message };
   }
+}
+
+// Closes with their timestamps (seconds), skipping the gaps Yahoo leaves as null.
+function series(res) {
+  const c = res.indicators?.quote?.[0]?.close || [], ts = res.timestamp || [], v = [], t = [];
+  c.forEach((x, i) => { if (x != null && ts[i] != null) { v.push(x); t.push(ts[i]); } });
+  return [v, t];
 }
 
 // Daily bars for a chart page, with today's bar following the live price.

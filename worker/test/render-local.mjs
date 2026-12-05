@@ -21,9 +21,23 @@ async function out(name, fn) {
   for (let i = 0; i < 5; i++) { const t0 = performance.now(); const c = fn(); const t1 = performance.now(); png = await c.png(); const t2 = performance.now(); best = Math.min(best, t2 - t0); if (i === 4) console.log(`${name}: draw ${(t1 - t0).toFixed(1)} ms, png ${(t2 - t1).toFixed(1)} ms, ${(png.length / 1024).toFixed(0)} KB`); }
   writeFileSync(new URL(`./out/${name}.png`, import.meta.url), png);
 }
-const quotes = TICKERS.map((t) => { const b = data[t.id].bars; return { ...t, price: b.at(-1)[4], prev: b.at(-2)[4], open: t.id === "IXIC", spark: b.slice(-30).map((x) => x[4]), sparkLabel: "30 days", asof: data[t.id].asof, live: true }; });
-await out("home", () => renderHome(font, { quotes, tz, now, bat }));
+const dayTs = (iso) => Date.parse(iso + "T12:00:00Z") / 1000;
+const quotes = TICKERS.map((t) => { const b = data[t.id].bars; return { ...t, price: b.at(-1)[4], prev: b.at(-2)[4], open: t.id === "IXIC", spark: b.slice(-30).map((x) => x[4]), times: b.slice(-30).map((x) => dayTs(x[0])), tz: "UTC", range: "1M", sparkLabel: "30 days", asof: data[t.id].asof, live: true }; });
+// 1D: a made-up intraday walk from the previous close to the price, 5-minute bars across each market's session
+const intraday = (q) => {
+  const kr = /KS|KRW/.test(q.yahoo), tzx = kr ? "Asia/Seoul" : "America/New_York";
+  const day = Date.parse("2026-12-04T00:00:00Z") / 1000, start = kr ? day : day + 14.5 * 3600, end = start + 6.5 * 3600;
+  const n = q.open ? 50 : 79, spark = [], times = [];
+  let seed = q.price % 97;
+  for (let i = 0; i < n; i++) { seed = (seed * 9301 + 49297) % 233280; const f = i / (n - 1); spark.push(q.prev + (q.price - q.prev) * f + (seed / 233280 - 0.5) * Math.abs(q.price - q.prev) * 0.35 * Math.sin(Math.PI * f)); times.push(start + i * 300); }
+  spark[n - 1] = q.price;
+  return { ...q, spark, times, tz: tzx, session: [start, end], range: "1D", sparkLabel: "today", base: q.prev };
+};
+await out("home", () => renderHome(font, { quotes: quotes.map(intraday), tz, now, bat }));
 await out("home-1m", () => renderHome(font, { quotes: quotes.map((q) => ({ ...q, sparkLabel: "1 month", base: q.spark[0] })), tz, now, bat, range: "1M" }));
+const tail = (q, k, rng) => { const b = data[q.id].bars.slice(-k); return { ...q, spark: b.map((x) => x[4]), times: b.map((x) => dayTs(x[0])), range: rng, base: b[0][4] }; };
+await out("home-6m", () => renderHome(font, { quotes: quotes.map((q) => tail(q, 120, "6M")), tz, now, bat, range: "6M" }));
+await out("home-1w", () => renderHome(font, { quotes: quotes.map((q) => tail(q, 5, "1W")), tz, now, bat, range: "1W" }));
 for (const t of TICKERS) await out(t.id, () => renderChart(font, { d: { ...t, bars: data[t.id].bars, asof: data[t.id].asof, live: true }, tz, now }));
 
 const t0 = Date.now() - 3600e3;
