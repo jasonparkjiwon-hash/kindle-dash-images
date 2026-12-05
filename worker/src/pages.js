@@ -334,7 +334,7 @@ export function renderNowPlaying(font, { track, art, tz, now, bat, lyr, pos }) {
     const lh = tKey === "b64" ? 70 : 52, tl = c.wrap(track.title, tKey, rw, 4);
     let y = ay + (tKey === "b64" ? 52 : 40);
     tl.forEach((l, i) => c.text(l, rx, y + i * lh, tKey)); y += (tl.length - 1) * lh + 56;
-    for (const l of c.wrap(track.artist, "r30", rw, 2)) { c.text(l, rx, y, "r30"); y += 42; }
+    for (const l of c.wrap(track.artist, "r36", rw, 2)) { c.text(l, rx, y + 4, "r36"); y += 48; }
     y += 4;
     for (const l of track.album ? c.wrap(track.album, "r26", rw, 2) : []) { c.text(l, rx, y, "r26", GRAY); y += 38; }
     soundwave(c, rx, y + 10, rw, ay + S - 50 - (y + 10), track.title || "");
