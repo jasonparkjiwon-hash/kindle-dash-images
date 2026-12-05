@@ -19,7 +19,7 @@ STOP_GUI=${STOP_GUI:-auto}  # auto = stop the home screen while swipe is on, so 
 SHOW_KEY=${SHOW_KEY:-}  # the Worker's SHOW_KEY: lets swipes on the Kindle change the page
 SWIPE=${SWIPE:-1}       # 1 = swipe left/right to change page (needs SHOW_KEY and KOReader's LuaJIT)
 LUAJIT=${LUAJIT:-/mnt/us/koreader/luajit}
-SWIPE_PAGES=${SWIPE_PAGES:-home news nowplaying agents sleep}  # the Worker's pages, in swipe order; kept on the Kindle so a swipe is instant
+SWIPE_PAGES=${SWIPE_PAGES:-sleep home news nowplaying agents}  # the Worker's pages, in swipe order; kept on the Kindle so a swipe is instant
 # "sleep" is the Kindle's own page: one full-screen picture from SLEEP_DIR, and no checks, prefetch or Wi-Fi
 # until you swipe away. The pictures stay on the Kindle (never in the repo or on the Worker).
 SLEEP_DIR=${SLEEP_DIR:-$D/sleep}
@@ -297,7 +297,7 @@ run() {
   wifi_ssh
   # A (re)start always wakes up from the Sleep page, so Wi-Fi SSH is there after a reboot or reinstall.
   if asleep; then
-    sleep_leave; bp=$(cat "$C/before-sleep" 2>/dev/null); bp=${bp:-$(set -- $SWIPE_PAGES; echo "$1")}
+    sleep_leave; bp=$(cat "$C/before-sleep" 2>/dev/null); bp=${bp:-$(for p in $SWIPE_PAGES; do [ "$p" = sleep ] || { echo "$p"; break; }; done)}
     echo "$bp" > "$C/page"; [ -s "$C/p-$bp.png" ] && cp -f "$C/p-$bp.png" "$IMG"; rm -f "$C/shown" "$C/etag"
   fi
   draw f   # show the last image right away, even before Wi-Fi is up
