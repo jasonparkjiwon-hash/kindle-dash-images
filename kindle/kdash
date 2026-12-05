@@ -25,7 +25,7 @@ SWIPE_PAGES=${SWIPE_PAGES:-sleep home news nowplaying agents}  # the Worker's pa
 SLEEP_DIR=${SLEEP_DIR:-$D/sleep}
 SLEEP_WIFI_OFF=${SLEEP_WIFI_OFF:-1}  # 1 = Wi-Fi off while on the Sleep page (Wi-Fi SSH comes back when you swipe away)
 SLEEP_LIGHT=${SLEEP_LIGHT:-}  # front light on the Sleep page, 0-24 (blank = leave it as it is)
-SLEEP_BG=${SLEEP_BG:-white}   # white or black: the margin around a picture that doesn't fill the screen
+SLEEP_BG=${SLEEP_BG:-white}   # white or black behind see-through parts of a picture (pictures are cropped to fill the screen)
 SCREEN_W=${SCREEN_W:-1236}; SCREEN_H=${SCREEN_H:-1648}
 LIGHT=${LIGHT:-1}  # 1 = the phone page can set the front light
 SWIPE_FULL_EVERY=${SWIPE_FULL_EVERY:-10}  # a swipe draws without the black flash; every Nth swipe flashes to clear ghosting

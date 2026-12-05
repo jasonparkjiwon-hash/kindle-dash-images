@@ -61,10 +61,9 @@ select{font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px
 <div class="grid" id="pages"></div>
 <div id="msg"></div>
 <section class="art"><div class="ah"><b>Sleep pictures</b><span id="artn"></span></div>
-  <p class="hint">Shown on the Kindle's Sleep page (swipe right from Markets), a different one each time. Made gray and screen-sized on this phone, then kept private with your key.</p>
+  <p class="hint">Shown on the Kindle's Sleep page (swipe right from Markets), a different one each time. Cropped to fill the screen and made gray on this phone, then kept private with your key.</p>
   <div class="artgrid" id="arts"></div>
-  <div class="row" style="margin-top:10px"><button class="btn" id="artadd" style="flex:1">Add pictures</button>
-    <select id="artbg" aria-label="Edges"><option value="#ffffff">White edges</option><option value="#000000">Black edges</option></select></div>
+  <div class="row" style="margin-top:10px"><button class="btn" id="artadd" style="flex:1">Add pictures</button></div>
   <input id="artf" type="file" accept="image/*" multiple hidden>
 </section>
 <details id="set"><summary>Settings</summary>
@@ -128,12 +127,12 @@ async function pick(b,p){b.classList.add('busy');const r=await call('/show',{pag
 $('#settz').onclick=async()=>{const r=await call('/show',{tz:$('#tz').value.trim()});if(r){msg('Time zone set.');refreshImgs()}};
 $('#settrack').onclick=async()=>{const r=await call('/nowplaying',{title:$('#tt').value.trim(),artist:$('#ta').value.trim(),album:$('#tb').value.trim()});if(r){msg('Track set.');refreshImgs()}};
 function refreshImgs(){document.querySelectorAll('.card img').forEach(i=>{i.src=i.src.replace(/t=\\d+/,'t='+Date.now())})}
-// Sleep pictures: fit to the Kindle's 1236x1648 screen, turn gray, dither to its 16 grays, and
+// Sleep pictures: crop to fill the Kindle's 1236x1648 screen (centred, no edges), turn gray, dither to its 16 grays, and
 // send as an 8-bit gray PNG (made here, so the Worker does no image work).
 async function kindlePng(file,bg){
   const W=1236,H=1648,bmp=await createImageBitmap(file),c=document.createElement('canvas');c.width=W;c.height=H;
   const x=c.getContext('2d',{willReadFrequently:true});x.fillStyle=bg;x.fillRect(0,0,W,H);
-  const s=Math.min(W/bmp.width,H/bmp.height),w=Math.round(bmp.width*s),h=Math.round(bmp.height*s);
+  const s=Math.max(W/bmp.width,H/bmp.height),w=Math.round(bmp.width*s),h=Math.round(bmp.height*s);
   x.imageSmoothingQuality='high';x.drawImage(bmp,(W-w)>>1,(H-h)>>1,w,h);bmp.close&&bmp.close();
   const d=x.getImageData(0,0,W,H).data,g=new Float32Array(W*H);
   for(let i=0;i<W*H;i++)g[i]=.299*d[i*4]+.587*d[i*4+1]+.114*d[i*4+2];
@@ -162,7 +161,7 @@ async function arts(){
 $('#artadd').onclick=()=>{if(!key){$('#set').open=true;msg('Enter your key in Settings first.')}else $('#artf').click()};
 $('#artf').onchange=async e=>{const fs=[...e.target.files];e.target.value='';let ok=0;
   for(let i=0;i<fs.length;i++){const f=fs[i];msg('Preparing '+(i+1)+' of '+fs.length+'…');
-    try{const png=await kindlePng(f,$('#artbg').value);
+    try{const png=await kindlePng(f,'#ffffff');
       const r=await fetch('/art?'+new URLSearchParams({key,name:f.name.replace(/\\.[^.]*$/,'')}),{method:'POST',body:png});
       if(!r.ok)throw new Error(await r.text());ok++}
     catch(err){msg(f.name+': '+(err.message||err));await new Promise(r=>setTimeout(r,2500))}}

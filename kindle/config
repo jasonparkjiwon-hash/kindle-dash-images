@@ -14,6 +14,6 @@ TOUCH_DEV=       # blank = find the touchscreen automatically
 SWIPE_PAGES="sleep home news nowplaying agents"  # swipe order; the Kindle keeps a copy of each so a swipe draws at once
 SLEEP_WIFI_OFF=1 # Sleep page: 1 = Wi-Fi off until you swipe away (pictures go in /mnt/us/kindledash/sleep)
 SLEEP_LIGHT=     # Sleep page front light, 0-24 (blank = leave it as it is)
-SLEEP_BG=white   # Sleep page: white or black margin around a picture that doesn't fill the screen
+SLEEP_BG=white   # Sleep page: white or black behind see-through parts of a picture (pictures are cropped to fill the screen)
 SWIPE_FULL_EVERY=10  # swipes draw without the black flash; every Nth one flashes to clear ghosting
 SWIPE_DEBUG=0    # 1 = log every touch, to check the screen is being read
