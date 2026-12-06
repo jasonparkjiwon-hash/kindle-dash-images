@@ -1,5 +1,5 @@
 // Builds src/hangul.bin: the 2,350 common Hangul syllables (KS X 1001) and the Hangul letters,
-// pre-rasterised once from Noto Sans KR (SIL Open Font License) at SIZE px, 16 gray levels.
+// pre-rasterised once from Noto Serif KR (SIL Open Font License; Jason picked it 6 Dec) at SIZE px, 16 gray levels.
 // The Worker scales them to each text size when first used, so Korean song titles and
 // headlines draw without a font engine (keeps it inside the free plan's CPU limit).
 // Run from worker/:  npm run build-hangul   (needs Playwright and its Chromium)
@@ -14,8 +14,8 @@ import { join } from "node:path";
 
 const SIZE = 48;
 const dir = mkdtempSync(join(tmpdir(), "hangul-"));
-execSync("npm pack @fontsource/noto-sans-kr@5.3.1 --silent && tar xzf *.tgz", { cwd: dir });
-writeFileSync(join(dir, "package", "page.html"), `<!doctype html><link rel="stylesheet" href="400.css"><body style="font-family:'Noto Sans KR'">가</body>`);
+execSync("npm pack @fontsource/noto-serif-kr@5.3.1 --silent && tar xzf *.tgz", { cwd: dir });
+writeFileSync(join(dir, "package", "page.html"), `<!doctype html><link rel="stylesheet" href="400.css"><body style="font-family:'Noto Serif KR'">가</body>`);
 
 // KS X 1001 Hangul syllables: EUC-KR rows 0xB0-0xC8, columns 0xA1-0xFE.
 const dec = new TextDecoder("euc-kr");
@@ -29,10 +29,10 @@ const page = await browser.newPage();
 await page.goto("file://" + join(dir, "package", "page.html"));
 const out = await page.evaluate(async ({ chars, px }) => {
   // Load every subset file the characters need (the CSS splits the font by unicode-range).
-  await Promise.all([...new Set(chars)].map((ch) => document.fonts.load(`400 ${px}px "Noto Sans KR"`, ch)));
+  await Promise.all([...new Set(chars)].map((ch) => document.fonts.load(`400 ${px}px "Noto Serif KR"`, ch)));
   const pad = Math.ceil(px * 0.4), S = px * 2 + pad * 2;
   const c = new OffscreenCanvas(S, S), g = c.getContext("2d", { willReadFrequently: true });
-  g.font = `400 ${px}px "Noto Sans KR"`; g.textBaseline = "alphabetic";
+  g.font = `400 ${px}px "Noto Serif KR"`; g.textBaseline = "alphabetic";
   const ascent = Math.round(g.measureText("가").fontBoundingBoxAscent);
   const glyphs = {}, bytes = [];
   for (const ch of chars) {
