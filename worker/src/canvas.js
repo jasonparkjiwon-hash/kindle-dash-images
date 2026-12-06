@@ -1,3 +1,4 @@
+import { romanize } from "./roman.js";
 // A tiny 8-bit grayscale canvas: rectangles, anti-aliased lines, pre-rasterised text and PNG output.
 // Everything is plain typed-array work so a full 1236x1648 page renders in a few milliseconds.
 import { deflateSync } from "node:zlib"; // Workers: needs the nodejs_compat flag; level 1 is ~3x faster than CompressionStream
@@ -57,6 +58,7 @@ function advOf(font, f, code) {
 export class Canvas {
   constructor(w, h, font) {
     this.w = w; this.h = h; this.font = font;
+    this.korean = false; // Korean is drawn only where a page turns this on (the lyrics); elsewhere it is romanized
     // Stored as PNG scanlines: each row starts with a filter byte (0 = none), so png() compresses this buffer as is.
     this.s = w + 1;
     this.px = new Uint8Array(this.s * h).fill(255);
@@ -173,7 +175,7 @@ export class Canvas {
 
   // Splits text into lines that fit maxW; the last allowed line ends with "…" if text is left over.
   wrap(str, key, maxW, maxLines = 99) {
-    const words = clean(str).split(/\s+/).filter(Boolean), lines = [];
+    const words = clean(this.korean ? str : romanize(str)).split(/\s+/).filter(Boolean), lines = [];
     let line = "";
     for (let i = 0; i < words.length; i++) {
       const t = line ? line + " " + words[i] : words[i];
@@ -187,14 +189,14 @@ export class Canvas {
 
   measure(str, key) {
     const f = this.font.fonts[key]; let w = 0;
-    for (const ch of String(str)) w += advOf(this.font, f, ch.codePointAt(0));
+    for (const ch of this.korean ? String(str) : romanize(str)) w += advOf(this.font, f, ch.codePointAt(0));
     return w;
   }
 
   // Draws text with its baseline at y. align: left | right | center. Returns the width.
   text(str, x, y, key, v = 0, align = "left") {
     const f = this.font.fonts[key]; if (!f) throw new Error(`no font ${key}`);
-    str = String(str);
+    str = this.korean ? String(str) : romanize(str);
     const w = this.measure(str, key);
     let pen = align === "right" ? x - w : align === "center" ? x - w / 2 : x;
     const data = this.font.data, W = this.w, H = this.h, S = this.s, px = this.px;

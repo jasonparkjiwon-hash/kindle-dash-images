@@ -107,3 +107,23 @@ ${msg ? `<p id="result"><b>${msg.replace(/[<&>]/g, (c) => ({ "<": "&lt;", "&": "
 <label>Key<br><input name="key" type="password" autocomplete="off"></label><br><br>
 <label>JSON<br><textarea name="data" placeholder='{"stocks":[{"symbol":"^KS11","name":"KOSPI"}],"headlines":[{"title":"…","source":"Reuters"}],"inbox":[{"title":"…","source":"Email"}]}'></textarea></label>
 <button type="submit">Send</button></form></body></html>`;
+
+// Jason wants Korean only in lyrics: Korean text in a headline or Inbox item is translated to English
+// once, when Instinct sends it, with Workers AI (binding AI, free daily allowance). Without the binding,
+// or if a call fails, the text stays as sent and the pages romanize it when drawn.
+export async function translateFeed(env, upd) {
+  if (!env.AI) return upd;
+  const { hasHangul } = await import("./roman.js");
+  const jobs = [];
+  const tr = (obj, key) => {
+    if (!obj || typeof obj[key] !== "string" || !hasHangul(obj[key])) return;
+    jobs.push(env.AI.run("@cf/meta/m2m100-1.2b", { text: obj[key], source_lang: "korean", target_lang: "english" })
+      .then((r) => { const t = String(r?.translated_text || "").trim(); if (t) obj[key] = t; })
+      .catch(() => {}));
+  };
+  for (const h of upd.headlines || []) { tr(h, "title"); tr(h, "topic"); tr(h, "source"); }
+  for (const x of upd.inbox || []) for (const k of ["title", "note", "from", "source"]) tr(x, k);
+  for (const s of upd.stocks || []) tr(s, "name");
+  await Promise.all(jobs);
+  return upd;
+}
