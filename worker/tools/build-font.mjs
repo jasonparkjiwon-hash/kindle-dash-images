@@ -1,4 +1,4 @@
-// Builds src/font.bin: pre-rasterised Atkinson Hyperlegible glyphs (SIL Open Font License), so the
+// Builds src/font.bin: pre-rasterised Newsreader glyphs (SIL Open Font License; Jason picked it 6 Dec), so the
 // Worker draws text with plain array copies, which keeps it inside the Workers free plan's CPU limit.
 // Run from worker/:  npm run build-font   (needs Playwright and its Chromium)
 // Format: u32 LE JSON length, JSON {fonts:{key:{size,ascent,descent,glyphs:{code:[adv,x,y,w,h,off]}}}}, glyph alpha bytes.
@@ -10,8 +10,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const dir = mkdtempSync(join(tmpdir(), "font-"));
-execSync("npm pack @fontsource/atkinson-hyperlegible@5.3.0 --silent && tar xzf *.tgz", { cwd: dir });
-const f = (w) => readFileSync(join(dir, "package/files", `atkinson-hyperlegible-latin-${w}-normal.woff2`)).toString("base64");
+execSync("npm pack @fontsource/newsreader@5.3.0 --silent && tar xzf *.tgz", { cwd: dir });
+const f = (w) => readFileSync(join(dir, "package/files", `newsreader-latin-${w}-normal.woff2`)).toString("base64");
 
 // ASCII, Latin-1 letters and punctuation that headlines and song titles use.
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => String.fromCharCode(a + i)).join("");
