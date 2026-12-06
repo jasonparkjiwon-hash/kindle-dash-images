@@ -52,7 +52,7 @@ export async function spotifyNow(env, storage) {
   if (!spotifyReady(env)) return null;
   const tok = await access(env, storage); if (!tok) return null;
   const get = async (path) => {
-    const r = await fetch(`https://api.spotify.com/v1${path}`, { headers: { authorization: `Bearer ${tok}` } });
+    const r = await fetch(`https://api.spotify.com/v1${path}`, { headers: { authorization: `Bearer ${tok}`, "accept-language": "en" } });
     if (r.status === 204) return null;
     if (r.status === 401) { live.access = null; throw new Error("Spotify token expired"); }
     if (!r.ok) throw new Error(`Spotify HTTP ${r.status}`);

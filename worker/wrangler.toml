@@ -17,6 +17,10 @@ TZ_AFTER = "Asia/Seoul"
 DEFAULT_PAGE = "home"
 NEWS_FEEDS = "BBC|https://feeds.bbci.co.uk/news/world/rss.xml,NPR|https://feeds.npr.org/1001/rss.xml"  # Label|RSS link, comma separated
 
+# Workers AI: translates Korean headlines and Inbox items to English when Instinct sends them (free daily allowance)
+[ai]
+binding = "AI"
+
 [[durable_objects.bindings]]
 name = "DASH"
 class_name = "Dash"

@@ -27,7 +27,7 @@ import { homeHit, HOME_RANGES, lyricLine, lyricSection, renderHome, renderChart,
 import { TICKERS, tickerById, quote, daily, timeIn } from "./data.js";
 import { claudeInbox, headlines, nowPlaying, cover, lyrics, DEFAULT_FEEDS } from "./feeds.js";
 import { controlPage } from "./control.js";
-import { parseFeed, applyFeed, freshHeadlines, instinctForm } from "./instinct.js";
+import { parseFeed, applyFeed, freshHeadlines, instinctForm, translateFeed } from "./instinct.js";
 import { spotifyReady, loginUrl, finishLogin, spotifyNow } from "./spotify.js";
 import { artProblem, artName, validArtId, newArtId, ART_MAX_ITEMS } from "./art.js";
 
@@ -141,6 +141,7 @@ export class Dash extends DurableObject {
     if (denied) return isForm ? html("Wrong key.", 403) : denied;
     let upd;
     try { upd = parseFeed(JSON.parse(raw)); } catch (e) { return isForm ? html(`Not saved: ${e.message}`, 400) : text(`not saved: ${e.message}`, 400); }
+    upd = await translateFeed(this.env, upd); // Korean outside the lyrics becomes English (Jason)
     this.state.instinct = applyFeed(this.state.instinct, upd);
     await this.ctx.storage.put("state", this.state);
     const i = this.state.instinct, summary = { ok: true, stocks: i.stocks?.map((s) => s.name) || null, headlines: i.headlines?.length || 0, inbox: i.inbox ? i.inbox.length : null };

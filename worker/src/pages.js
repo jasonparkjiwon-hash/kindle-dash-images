@@ -350,7 +350,7 @@ export function lyricSections(font, lyr) {
   if (lyrPages.has(lyr)) return lyrPages.get(lyr);
   // Sections that fill both columns (left column first, Jason: no empty space); the page changes when
   // the song reaches the next section.
-  const c = new Canvas(1, 1, font), rows = LYR_ROWS;
+  const c = new Canvas(1, 1, font), rows = LYR_ROWS; c.korean = true;
   const colW = (W - 2 * M - LYR_GAP) / 2, secs = [];
   let sec = null;
   (lyr.lines || []).forEach((l, i) => {
@@ -384,6 +384,9 @@ export function lyricSection(font, lyr, idx) {
 }
 function drawLyrics(c, lyr, idx) {
   let y0 = LYR_TOP;
+  c.korean = true; try { drawLyricsIn(c, lyr, idx, y0); } finally { c.korean = false; }
+}
+function drawLyricsIn(c, lyr, idx, y0) {
   c.rect(M, y0, W - 2 * M, 3); y0 = LYR_Y0;
   if (lyr.instrumental) { c.text("Instrumental", M, y0 + 10, "r30", GRAY); return; }
   const pages = lyricSections(c.font, lyr), page = pages[lyricSection(c.font, lyr, idx)];
